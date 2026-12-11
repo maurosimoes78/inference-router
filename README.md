@@ -117,7 +117,7 @@ X-Router-Complexity: 0.620
 | `run_cli` (apps) | Execute Around | the three executables share argument parsing, `--help` and error handling |
 | `SharedLibrary`, `NvmlTelemetry`, `TelemetrySampler`, `BackgroundListener` | RAII | libraries are unloaded, NVML is shut down and threads are joined on every path |
 | `MetricsSnapshotSource`, `GpuSnapshotSource` | Interface Segregation | the HTTP layer and the router only see the read side they need |
-| `apps/router_main.cpp` | Composition root | picks the configured strategies, adapters and observers and wires them; the policy chain comes from the `build_policy_chain` factory |
+| `apps/router_main.cpp` | Composition root | picks the configured strategies, adapters and observers and wires them; the policy chain comes from the routing module's `build_policy_chain` factory |
 
 The NVML API is declared locally (`include/ir/telemetry/nvml_api.hpp`) as an ABI-compatible
 function table, resolved with `LoadLibrary`/`dlopen` from the driver's `nvml.dll` /
@@ -196,7 +196,7 @@ client.chat.completions.create(model="auto", messages=[{"role": "user", "content
 
 ```bash
 cd dashboard
-npm run dev          # proxies /api to http://127.0.0.1:8080 (override with ROUTER_URL)
+npm run dev          # proxies /api and /metrics to http://127.0.0.1:8080 (override with ROUTER_URL)
 ```
 
 A dashboard hosted elsewhere can point at any router with `VITE_ROUTER_URL=http://host:8080`
