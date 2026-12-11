@@ -49,6 +49,19 @@ std::string choice_text(const json& choice) {
   return {};
 }
 
+// A streamed delta produced output when it carries text, reasoning or a tool call.
+bool delta_produced_output(const json& choice) {
+  if (!choice_text(choice).empty()) return true;
+  if (!choice.is_object() || !choice.contains("delta") || !choice["delta"].is_object()) return false;
+  const auto& delta = choice["delta"];
+  const bool reasoning = delta.contains("reasoning_content") &&
+                         delta["reasoning_content"].is_string() &&
+                         !delta["reasoning_content"].get<std::string>().empty();
+  const bool tool_call = delta.contains("tool_calls") && delta["tool_calls"].is_array() &&
+                         !delta["tool_calls"].empty();
+  return reasoning || tool_call;
+}
+
 std::optional<std::uint64_t> reported_tokens(const json& payload) {
   if (!payload.contains("usage") || !payload["usage"].is_object()) return std::nullopt;
   const auto& usage = payload["usage"];
@@ -64,7 +77,23 @@ std::string_view upstream_path(ApiKind kind) noexcept {
   return kind == ApiKind::ChatCompletions ? "/v1/chat/completions" : "/v1/completions";
 }
 
+namespace {
+
+ChatRequest parse_request_fields(const json& body, ApiKind kind);
+
+}  // namespace
+
 ChatRequest parse_request(const json& body, ApiKind kind) {
+  try {
+    return parse_request_fields(body, kind);
+  } catch (const json::exception& error) {
+    throw std::invalid_argument(std::string("malformed request: ") + error.what());
+  }
+}
+
+namespace {
+
+ChatRequest parse_request_fields(const json& body, ApiKind kind) {
   if (!body.is_object()) throw std::invalid_argument("request body must be a JSON object");
 
   ChatRequest request;
@@ -99,6 +128,8 @@ ChatRequest parse_request(const json& body, ApiKind kind) {
   if (request.messages.empty()) throw std::invalid_argument("'prompt' must be text");
   return request;
 }
+
+}  // namespace
 
 std::uint64_t estimate_tokens(std::string_view text) {
   return text.empty() ? 0 : (text.size() + 3) / 4;
@@ -140,12 +171,29 @@ void TokenMeter::consume_line(std::string_view line, Clock::time_point now) {
   if (auto reported = reported_tokens(payload)) reported_ = reported;
   if (!payload.contains("choices") || !payload["choices"].is_array()) return;
   for (const auto& choice : payload["choices"]) {
-    if (choice_text(choice).empty()) continue;
+    if (!delta_produced_output(choice)) continue;
     ++deltas_;
     if (!first_token_at_) first_token_at_ = now;
+    last_token_at_ = now;
   }
 }
 
+void TokenMeter::finish(Clock::time_point now) {
+  if (buffer_.empty()) return;
+  consume_line(trim_cr(buffer_), now);
+  buffer_.clear();
+}
+
 std::uint64_t TokenMeter::tokens() const noexcept { return reported_.value_or(deltas_); }
+
+std::optional<double> TokenMeter::tokens_per_second() const noexcept {
+  constexpr auto kMinimumWindow = std::chrono::milliseconds(5);
+  if (deltas_ < 2 || !first_token_at_ || !last_token_at_) return std::nullopt;
+  const auto window = *last_token_at_ - *first_token_at_;
+  if (window < kMinimumWindow) return std::nullopt;
+  const double tokens_per_delta = static_cast<double>(tokens()) / static_cast<double>(deltas_);
+  return static_cast<double>(deltas_ - 1) * tokens_per_delta /
+         std::chrono::duration<double>(window).count();
+}
 
 }  // namespace ir

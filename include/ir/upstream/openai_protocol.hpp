@@ -28,14 +28,17 @@ std::uint64_t completion_tokens(const nlohmann::json& response);
 // not report usage.
 std::uint64_t estimate_tokens(std::string_view text);
 
-// Incremental parser for an OpenAI server-sent-event stream. Counts content
-// deltas as they arrive and records when the first one was seen. Feed it raw
-// network chunks in any split.
+// Incremental parser for an OpenAI server-sent-event stream. Counts generated
+// deltas (content, reasoning or tool calls) and records when the first and the
+// last one arrived. Feed it raw network chunks in any split.
 class TokenMeter {
  public:
   using Clock = std::chrono::steady_clock;
 
   void feed(std::string_view chunk, Clock::time_point now = Clock::now());
+
+  // Parses a trailing line that was not terminated by a newline.
+  void finish(Clock::time_point now = Clock::now());
 
   // Reported usage wins over the delta count when the stream included it.
   [[nodiscard]] std::uint64_t tokens() const noexcept;
@@ -43,6 +46,12 @@ class TokenMeter {
     return first_token_at_;
   }
   [[nodiscard]] bool done() const noexcept { return done_; }
+  [[nodiscard]] std::uint64_t deltas() const noexcept { return deltas_; }
+
+  // Decode speed between the first and the last delta, scaled to tokens when
+  // the server reported usage. Empty when fewer than two deltas were seen or
+  // they arrived too close together to measure (e.g. in one network read).
+  [[nodiscard]] std::optional<double> tokens_per_second() const noexcept;
 
  private:
   void consume_line(std::string_view line, Clock::time_point now);
@@ -51,6 +60,7 @@ class TokenMeter {
   std::uint64_t deltas_ = 0;
   std::optional<std::uint64_t> reported_;
   std::optional<Clock::time_point> first_token_at_;
+  std::optional<Clock::time_point> last_token_at_;
   bool done_ = false;
 };
 
