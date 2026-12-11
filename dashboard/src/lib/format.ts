@@ -1,3 +1,6 @@
+// Shown wherever a value is not available.
+export const PLACEHOLDER = "–";
+
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
 
 export function formatBytes(bytes: number): string {
@@ -8,7 +11,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatMs(ms: number): string {
-  if (!Number.isFinite(ms)) return "–";
+  if (!Number.isFinite(ms)) return PLACEHOLDER;
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`;
 }
 

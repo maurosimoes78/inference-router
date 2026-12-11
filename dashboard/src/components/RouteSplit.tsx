@@ -1,6 +1,7 @@
 import { formatPercent } from "../lib/format";
 import { tierSlot, type TierShare } from "../lib/series";
-import { Swatch, seriesColor } from "./Swatch";
+import { Legend } from "./Legend";
+import { seriesColor } from "./Swatch";
 
 interface RouteSplitProps {
   shares: TierShare[];
@@ -29,14 +30,13 @@ export function RouteSplit({ shares, reasons }: RouteSplitProps) {
             ))
         )}
       </div>
-      <ul className="legend">
-        {shares.map((s) => (
-          <li key={s.tier}>
-            <Swatch slot={tierSlot(s.tier)} />
-            {s.tier} · {s.count} ({formatPercent(s.share)})
-          </li>
-        ))}
-      </ul>
+      <Legend
+        items={shares.map((s) => ({
+          key: s.tier,
+          slot: tierSlot(s.tier),
+          label: `${s.tier} · ${s.count} (${formatPercent(s.share)})`,
+        }))}
+      />
       <dl className="reasons">
         {Object.entries(reasons).map(([reason, count]) => (
           <div key={reason}>

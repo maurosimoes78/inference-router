@@ -2,6 +2,7 @@ import { useState, type MouseEvent } from "react";
 import { formatClock } from "../lib/format";
 import { linearScale, nearestIndex, niceTicks } from "../lib/scale";
 import type { Series } from "../lib/series";
+import { Legend } from "./Legend";
 import { Swatch, seriesColor } from "./Swatch";
 
 interface LineChartProps {
@@ -55,14 +56,10 @@ export function LineChart({ title, series, formatValue, yMax, emptyText }: LineC
     <figure className="chart">
       <figcaption>{title}</figcaption>
       {showLegend && (
-        <ul className="legend" aria-label={`${title} legend`}>
-          {series.map((s, i) => (
-            <li key={s.id}>
-              <Swatch slot={i + 1} />
-              {s.label}
-            </li>
-          ))}
-        </ul>
+        <Legend
+          label={`${title} legend`}
+          items={series.map((s, i) => ({ key: s.id, slot: i + 1, label: s.label }))}
+        />
       )}
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={title}>
         {ticks.map((t) => (

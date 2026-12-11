@@ -5,7 +5,7 @@ import { RequestTable } from "./components/RequestTable";
 import { RouteSplit } from "./components/RouteSplit";
 import { StatTile } from "./components/StatTile";
 import { useMetrics } from "./hooks/useMetrics";
-import { formatBytes, formatDuration, formatMs, formatPercent, formatRate, formatWatts } from "./lib/format";
+import { PLACEHOLDER, formatBytes, formatDuration, formatMs, formatPercent, formatRate, formatWatts } from "./lib/format";
 import { gpuSeries, primaryDevice, requestSeries, tierShares, vramPercent } from "./lib/series";
 
 const NO_GPU = "No GPU telemetry";
@@ -72,13 +72,13 @@ function Dashboard({ snapshot }: { snapshot: MetricsSnapshot }) {
           <>
             <StatTile
               label="VRAM"
-              value={formatPercent(vramPercent(device) / 100)}
+              value={percentOf100(vramPercent(device))}
               detail={`${formatBytes(device.memory_used_bytes)} of ${formatBytes(device.memory_total_bytes)}`}
             />
             <StatTile label="GPU" value={`${device.temperature_c} °C`} detail={`${device.utilization_pct}% busy · ${formatWatts(device.power_watts)} · ${device.name}`} />
           </>
         ) : (
-          <StatTile label="GPU" value="–" detail={NO_GPU} />
+          <StatTile label="GPU" value={PLACEHOLDER} detail={NO_GPU} />
         )}
       </section>
 

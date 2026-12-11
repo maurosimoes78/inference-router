@@ -1,5 +1,5 @@
 import type { RequestPoint } from "../api/types";
-import { formatClock, formatMs, formatRate } from "../lib/format";
+import { PLACEHOLDER, formatClock, formatMs, formatRate } from "../lib/format";
 
 interface RequestTableProps {
   requests: RequestPoint[];
@@ -38,7 +38,7 @@ export function RequestTable({ requests, limit = 12 }: RequestTableProps) {
             <td>{r.tier}</td>
             <td>{r.complexity.toFixed(2)}</td>
             <td>{formatMs(r.latency_ms)}</td>
-            <td>{r.streamed ? formatMs(r.ttft_ms) : "–"}</td>
+            <td>{r.streamed && r.ttft_ms > 0 ? formatMs(r.ttft_ms) : PLACEHOLDER}</td>
             <td>{formatRate(r.tokens_per_second)}</td>
             <td>{r.completion_tokens}</td>
             <td>{r.ok ? "ok" : "error"}</td>

@@ -109,6 +109,48 @@ describe("ServerSentEventsSource", () => {
     }
   });
 
+  it("polls when the stream opens but stays silent", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot() });
+      const { states, unsubscribe } = setup(fetcher);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(states[states.length - 1]).toBe("polling");
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not flash offline when a reconnect fails while polling works", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot() });
+      const { events, opened, states, unsubscribe } = setup(fetcher);
+      events.onerror?.();
+      await vi.advanceTimersByTimeAsync(5_000);  // reconnect attempt
+      const before = states.length;
+      opened[1].onerror?.();
+      expect(states.slice(before)).not.toContain("offline");
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts the poll in flight on unsubscribe", async () => {
+    let signal: AbortSignal | undefined;
+    const fetcher = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+      signal = init!.signal;
+      return new Promise<Response>(() => {});
+    });
+    const { events, unsubscribe } = setup(fetcher);
+    events.onerror?.();
+    unsubscribe();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("stops delivering after unsubscribe", () => {
     const { events, onSnapshot, unsubscribe } = setup();
     unsubscribe();
