@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts two fake upstreams and the router, then drives some traffic.
-# Usage: scripts/demo.sh [build-dir]   (default: build)
+# Usage: [TELEMETRY=auto|nvml|mock|mock-stress|none] [REQUESTS=60] scripts/demo.sh [build-dir]
 set -euo pipefail
 
 BUILD_DIR="${1:-build}"

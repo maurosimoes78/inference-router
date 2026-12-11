@@ -56,7 +56,7 @@ flowchart LR
         sampler[TelemetrySampler] -->|GpuSample| hub
         sampler --> tel[GpuTelemetry<br/><i>Strategy</i>]
         tel --> nvml[NvmlTelemetry<br/><i>Adapter, RAII, PIMPL</i>]
-        tel --> mock[MockTelemetry]
+        tel --> mock[SimulatedTelemetry]
         tel --> none[NullTelemetry<br/><i>Null Object</i>]
         hub --> rolling[RollingMetrics]
         hub --> log[LogObserver]
@@ -104,16 +104,16 @@ X-Router-Complexity: 0.620
 
 | Seam | Pattern | Why |
 |---|---|---|
-| `ComplexityEstimator` → `HeuristicEstimator`, `LengthEstimator` | Strategy + Factory Method (`make_estimator`) | swap the scoring without touching routing; a classifier model would be one more class |
+| `ComplexityEstimator` → `HeuristicEstimator`, `LengthEstimator` | Strategy + Simple Factory (`make_estimator`) | swap the scoring without touching routing; a classifier model would be one more class |
 | `RoutingPolicy` + `PolicyChainBuilder` | Chain of Responsibility, Template Method (`route` around `handle`), Builder | policies are independent, ordered, and assembled from configuration |
 | `MetricsHub` / `MetricsObserver` | Observer | producers (requests, GPU sampler) know nothing about consumers (aggregator, log, future exporters) |
-| `GpuTelemetry` → NVML / mock / none | Strategy, Adapter, Null Object, Factory Method (`make_telemetry`) | the router and the sampler never know where readings come from |
+| `GpuTelemetry` → NVML / mock / none | Strategy, Adapter, Null Object, Simple Factory (`make_telemetry`) | the router and the sampler never know where readings come from |
 | `UpstreamClient` → `HttplibUpstream` | Adapter (port) | the application service is testable with an in-memory upstream |
 | `ProxyServer`, `FakeUpstreamServer` | Facade + PIMPL | cpp-httplib stays out of the library's public headers |
-| `NvmlTelemetry` | Adapter + PIMPL | the driver handle and function table stay in one translation unit |
+| `NvmlTelemetry` | Adapter + PIMPL | device handles and the library lifetime stay behind the PIMPL; the NVML function table is a plain struct so tests can fake the driver |
 | `PrometheusWriter` | Builder | assembles the exposition text family by family |
 | `run_cli` (apps) | Execute Around | the three executables share argument parsing, `--help` and error handling |
-| `SharedLibrary`, `TelemetrySampler`, `BackgroundListener` | RAII | libraries are unloaded, NVML is shut down and threads are joined on every path |
+| `SharedLibrary`, `NvmlTelemetry`, `TelemetrySampler`, `BackgroundListener` | RAII | libraries are unloaded, NVML is shut down and threads are joined on every path |
 | `MetricsSnapshotSource`, `GpuSnapshotSource` | Interface Segregation | the HTTP layer and the router only see the read side they need |
 | `apps/router_main.cpp` | Composition root | picks the configured strategies, adapters and observers and wires them; the policy chain comes from the `build_policy_chain` factory |
 
@@ -198,11 +198,12 @@ npm run dev          # proxies /api to http://127.0.0.1:8080 (override with ROUT
 ```
 
 A dashboard hosted elsewhere can point at any router with `VITE_ROUTER_URL=http://host:8080`
-at build time (the metrics endpoints send `Access-Control-Allow-Origin: *`).
+at build time (the `/api/*` endpoints send `Access-Control-Allow-Origin: *`).
 
 ```bash
-# REQUESTS sets how many requests scripts/demo.sh sends (default 60)
+# how many requests the demo sends (default 60) and which telemetry it uses
 REQUESTS=200 TELEMETRY=mock-stress scripts/demo.sh build
+scripts\demo.ps1 -BuildDir build -Requests 200 -Telemetry mock-stress
 ```
 
 ## Configuration
@@ -285,7 +286,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 99 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 112 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
@@ -294,8 +295,8 @@ response carries no timing for individual tokens.
   Prometheus and the event stream).
 - **NVML on hardware**: `NvmlLive.ReadsRealDeviceWhenAvailable` reads the real driver when
   present and is skipped otherwise, so CI stays green on runners without a GPU.
-- **Dashboard (Vitest + Testing Library, 22 tests)**: scales and formatting, series shaping, the
-  SSE source with its polling fallback and reconnection, and rendering of tiles, charts, tooltip
+- **Dashboard (Vitest + Testing Library, 25 tests)**: scales and formatting, series shaping, the
+  SSE source with its polling fallback (stream failed or silent), reconnection and aborts, and rendering of tiles, charts, tooltip
   and table.
 
 ## Project layout
@@ -325,8 +326,10 @@ scripts/         demo launchers
 - A streamed response commits its `200` before the upstream answers, so an upstream failure
   arrives as a final SSE error event rather than as an HTTP status. Waiting for the upstream
   headers first would fix it at the cost of a hand-off between threads.
-- Stopping the router lets in-flight requests finish (bounded by the upstream read timeout).
-- A client that disconnects mid-stream is recorded with status 499, as nginx does.
+- Stopping the router lets in-flight requests, streamed or not, finish (bounded by the upstream
+  read timeout).
+- A client that disconnects mid-stream is recorded with status 499, as nginx does; it counts as
+  a request but not as a backend error.
 - No authentication: bind it to localhost or put it behind a reverse proxy.
 
 ## License
