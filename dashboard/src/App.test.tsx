@@ -35,6 +35,7 @@ describe("App", () => {
     expect(screen.getByText("25%")).toBeTruthy();
     expect(screen.getByText("4.0 GiB of 16 GiB")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Latency per request" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "GPU power draw (W)" })).toBeTruthy();
     expect(screen.getByLabelText("Latency per request legend").textContent).toContain("Heavy model");
     expect(screen.getAllByRole("row")).toHaveLength(4);
   });

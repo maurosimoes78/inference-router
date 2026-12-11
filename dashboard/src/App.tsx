@@ -1,5 +1,5 @@
 import type { MetricsSource } from "./api/metricsSource";
-import type { MetricsSnapshot } from "./api/types";
+import type { GpuDevice, MetricsSnapshot } from "./api/types";
 import { LineChart } from "./components/LineChart";
 import { RequestTable } from "./components/RequestTable";
 import { RouteSplit } from "./components/RouteSplit";
@@ -7,6 +7,23 @@ import { StatTile } from "./components/StatTile";
 import { useMetrics } from "./hooks/useMetrics";
 import { formatBytes, formatDuration, formatMs, formatPercent, formatRate } from "./lib/format";
 import { gpuSeries, primaryDevice, requestSeries, tierShares, vramPercent } from "./lib/series";
+
+interface GpuChart {
+  id: string;
+  title: string;
+  label: string;
+  value: (device: GpuDevice) => number;
+  format: (value: number) => string;
+  yMax?: number;
+}
+
+// One single-series chart per hardware reading (never two units on one axis).
+const GPU_CHARTS: GpuChart[] = [
+  { id: "vram", title: "VRAM in use (%)", label: "VRAM", value: vramPercent, format: (v) => `${Math.round(v)}%`, yMax: 100 },
+  { id: "temperature", title: "GPU temperature (°C)", label: "Temperature", value: (d) => d.temperature_c, format: (v) => `${Math.round(v)}` },
+  { id: "utilization", title: "GPU utilisation (%)", label: "Utilisation", value: (d) => d.utilization_pct, format: (v) => `${Math.round(v)}%`, yMax: 100 },
+  { id: "power", title: "GPU power draw (W)", label: "Power", value: (d) => d.power_watts, format: (v) => `${Math.round(v)} W` },
+];
 
 const STATE_LABEL = {
   connecting: "Connecting…",
@@ -65,26 +82,16 @@ function Dashboard({ snapshot }: { snapshot: MetricsSnapshot }) {
       <section className="grid-2">
         <LineChart title="Latency per request" series={requestSeries(requests, (r) => r.latency_ms)} formatValue={formatMs} />
         <LineChart title="Tokens per second" series={requestSeries(requests, (r) => r.tokens_per_second)} formatValue={(v) => v.toFixed(0)} />
-        <LineChart
-          title="VRAM in use (%)"
-          series={[gpuSeries(history, "vram", "VRAM", vramPercent)]}
-          formatValue={(v) => `${Math.round(v)}%`}
-          yMax={100}
-          emptyText="No GPU telemetry"
-        />
-        <LineChart
-          title="GPU temperature (°C)"
-          series={[gpuSeries(history, "temperature", "Temperature", (d) => d.temperature_c)]}
-          formatValue={(v) => `${Math.round(v)}`}
-          emptyText="No GPU telemetry"
-        />
-        <LineChart
-          title="GPU utilisation (%)"
-          series={[gpuSeries(history, "utilization", "Utilisation", (d) => d.utilization_pct)]}
-          formatValue={(v) => `${Math.round(v)}%`}
-          yMax={100}
-          emptyText="No GPU telemetry"
-        />
+        {GPU_CHARTS.map((chart) => (
+          <LineChart
+            key={chart.id}
+            title={chart.title}
+            series={[gpuSeries(history, chart.id, chart.label, chart.value)]}
+            formatValue={chart.format}
+            yMax={chart.yMax}
+            emptyText="No GPU telemetry"
+          />
+        ))}
         <RouteSplit shares={tierShares(snapshot)} reasons={snapshot.routes_by_reason} />
       </section>
 

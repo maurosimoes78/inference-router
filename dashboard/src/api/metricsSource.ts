@@ -19,61 +19,87 @@ type Fetcher = (url: string) => Promise<Response>;
 interface ServerSentEventsOptions {
   baseUrl?: string;
   pollIntervalMs?: number;
+  reconnectMs?: number;
   createEventSource?: EventSourceFactory;
   fetcher?: Fetcher;
 }
 
-// Adapter over the router's SSE endpoint. Falls back to polling /api/metrics
-// when the event stream cannot be opened (e.g. behind a buffering proxy).
+// Adapter over the router's SSE endpoint. While the event stream is down it
+// polls /api/metrics (one request in flight at a time) and keeps trying to
+// reopen the stream; the first pushed event stops the polling again.
 export class ServerSentEventsSource implements MetricsSource {
   private readonly baseUrl: string;
   private readonly pollIntervalMs: number;
+  private readonly reconnectMs: number;
   private readonly createEventSource: EventSourceFactory;
   private readonly fetcher: Fetcher;
 
   constructor(options: ServerSentEventsOptions = {}) {
     this.baseUrl = options.baseUrl ?? "";
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
+    this.reconnectMs = options.reconnectMs ?? 10_000;
     this.createEventSource = options.createEventSource ?? ((url) => new EventSource(url));
     this.fetcher = options.fetcher ?? ((url) => fetch(url));
   }
 
   subscribe(listener: MetricsListener): () => void {
     let closed = false;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    listener.onState("connecting");
+    let events: EventSource | undefined;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let polling = false;
 
     const poll = async () => {
+      if (polling) return;
+      polling = true;
       try {
         const response = await this.fetcher(`${this.baseUrl}/api/metrics`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const snapshot = (await response.json()) as MetricsSnapshot;
-        if (!closed) {
+        if (!closed && pollTimer) {
           listener.onSnapshot(snapshot);
           listener.onState("polling");
         }
       } catch {
-        if (!closed) listener.onState("offline");
+        if (!closed && pollTimer) listener.onState("offline");
+      } finally {
+        polling = false;
       }
     };
 
-    const events = this.createEventSource(`${this.baseUrl}/api/events`);
-    events.addEventListener("metrics", (event) => {
-      if (closed) return;
-      listener.onSnapshot(JSON.parse((event as MessageEvent<string>).data) as MetricsSnapshot);
-      listener.onState("live");
-    });
-    events.onerror = () => {
-      if (closed || timer) return;
-      events.close();
-      void poll();
-      timer = setInterval(() => void poll(), this.pollIntervalMs);
+    const stopPolling = () => {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = undefined;
     };
+
+    const connect = () => {
+      reconnectTimer = undefined;
+      events = this.createEventSource(`${this.baseUrl}/api/events`);
+      events.addEventListener("metrics", (event) => {
+        if (closed) return;
+        stopPolling();
+        listener.onSnapshot(JSON.parse((event as MessageEvent<string>).data) as MetricsSnapshot);
+        listener.onState("live");
+      });
+      events.onerror = () => {
+        if (closed) return;
+        events?.close();
+        if (!pollTimer) {
+          pollTimer = setInterval(() => void poll(), this.pollIntervalMs);
+          void poll();
+        }
+        if (!reconnectTimer) reconnectTimer = setTimeout(connect, this.reconnectMs);
+      };
+    };
+
+    listener.onState("connecting");
+    connect();
 
     return () => {
       closed = true;
-      events.close();
-      if (timer) clearInterval(timer);
+      events?.close();
+      stopPolling();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
     };
   }
 }

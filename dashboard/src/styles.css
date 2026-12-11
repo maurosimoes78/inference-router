@@ -208,6 +208,10 @@ body {
   pointer-events: none;
 }
 
+.tooltip-time {
+  color: var(--text-muted);
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,6 @@
 import { formatPercent } from "../lib/format";
 import { tierSlot, type TierShare } from "../lib/series";
+import { Swatch } from "./Swatch";
 
 interface RouteSplitProps {
   shares: TierShare[];
@@ -31,7 +32,7 @@ export function RouteSplit({ shares, reasons }: RouteSplitProps) {
       <ul className="legend">
         {shares.map((s) => (
           <li key={s.tier}>
-            <span className="swatch" style={{ background: `var(--series-${tierSlot(s.tier)})` }} />
+            <Swatch slot={tierSlot(s.tier)} />
             {s.tier} · {s.count} ({formatPercent(s.share)})
           </li>
         ))}

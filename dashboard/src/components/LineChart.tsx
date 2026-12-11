@@ -2,6 +2,7 @@ import { useState, type MouseEvent } from "react";
 import { formatClock } from "../lib/format";
 import { linearScale, nearestIndex, niceTicks } from "../lib/scale";
 import type { Series } from "../lib/series";
+import { Swatch } from "./Swatch";
 
 interface LineChartProps {
   title: string;
@@ -57,7 +58,7 @@ export function LineChart({ title, series, formatValue, yMax, emptyText }: LineC
         <ul className="legend" aria-label={`${title} legend`}>
           {series.map((s, i) => (
             <li key={s.id}>
-              <span className="swatch" style={{ background: `var(--series-${i + 1})` }} />
+              <Swatch slot={i + 1} />
               {s.label}
             </li>
           ))}
@@ -97,7 +98,7 @@ export function LineChart({ title, series, formatValue, yMax, emptyText }: LineC
 
         {hoverX !== null && hovered.length > 0 && (
           <g className="crosshair">
-            <line x1={x(hovered[0].point.x)} x2={x(hovered[0].point.x)} y1={MARGIN.top} y2={HEIGHT - MARGIN.bottom} />
+            <line x1={x(hoverX)} x2={x(hoverX)} y1={MARGIN.top} y2={HEIGHT - MARGIN.bottom} />
             {hovered.map(({ series: s, slot, point }) => (
               <circle key={s.id} cx={x(point.x)} cy={y(point.y)} r={4} style={{ fill: `var(--series-${slot})` }} />
             ))}
@@ -115,11 +116,10 @@ export function LineChart({ title, series, formatValue, yMax, emptyText }: LineC
       </svg>
       {hovered.length > 0 && (
         <div className="tooltip" role="status">
-          <strong>{formatClock(hovered[0].point.x)}</strong>
           {hovered.map(({ series: s, slot, point }) => (
             <span key={s.id}>
-              <span className="swatch" style={{ background: `var(--series-${slot})` }} />
-              {s.label}: {formatValue(point.y)}
+              <Swatch slot={slot} />
+              {s.label}: {formatValue(point.y)} <span className="tooltip-time">at {formatClock(point.x)}</span>
             </span>
           ))}
         </div>

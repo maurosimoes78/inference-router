@@ -18,17 +18,22 @@ class FakeEventSource {
 }
 
 function setup(fetcher = vi.fn()) {
-  let events!: FakeEventSource;
+  const opened: FakeEventSource[] = [];
   const source = new ServerSentEventsSource({
     baseUrl: "http://router",
     pollIntervalMs: 10_000,
-    createEventSource: (url) => (events = new FakeEventSource(url)) as unknown as EventSource,
+    reconnectMs: 5_000,
+    createEventSource: (url) => {
+      const created = new FakeEventSource(url);
+      opened.push(created);
+      return created as unknown as EventSource;
+    },
     fetcher,
   });
   const states: ConnectionState[] = [];
   const onSnapshot = vi.fn();
   const unsubscribe = source.subscribe({ onSnapshot, onState: (s) => states.push(s) });
-  return { events, states, onSnapshot, unsubscribe, fetcher };
+  return { events: opened[0], opened, states, onSnapshot, unsubscribe, fetcher };
 }
 
 describe("ServerSentEventsSource", () => {
@@ -57,6 +62,40 @@ describe("ServerSentEventsSource", () => {
     events.onerror?.();
     await vi.waitFor(() => expect(states).toContain("offline"));
     unsubscribe();
+  });
+
+  it("reopens the event stream and stops polling once it is back", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot() });
+      const { events, opened, states, unsubscribe } = setup(fetcher);
+      events.onerror?.();
+      expect(opened).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(opened).toHaveLength(2);
+      opened[1].emit("metrics", snapshot());
+      expect(states[states.length - 1]).toBe("live");
+      const calls = fetcher.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetcher.mock.calls.length).toBe(calls);  // polling stopped
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a single poll in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockReturnValue(new Promise(() => {}));  // never settles
+      const { events, unsubscribe } = setup(fetcher);
+      events.onerror?.();
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops delivering after unsubscribe", () => {
