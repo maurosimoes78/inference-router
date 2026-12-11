@@ -80,6 +80,7 @@ int run(const CliArgs& args) {
     std::cout << "  " << ir::to_string(backend.tier) << "  " << backend.name << " -> "
               << backend.base_url << " (" << backend.model << ")\n";
   }
+  std::cout.flush();
 
   wait_for_shutdown_signal();
 
