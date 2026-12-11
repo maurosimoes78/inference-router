@@ -22,12 +22,12 @@ class BackgroundListener {
   int start(const std::string& host, int port);
   void stop();
 
-  [[nodiscard]] bool running() const noexcept { return worker_.joinable(); }
+  [[nodiscard]] bool running() const noexcept { return thread_.joinable(); }
   [[nodiscard]] int port() const noexcept { return port_; }
 
  private:
   httplib::Server& server_;
-  std::thread worker_;
+  std::thread thread_;
   int port_ = 0;
 };
 

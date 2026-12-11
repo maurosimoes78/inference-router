@@ -28,8 +28,8 @@ UpstreamResponse HttplibUpstream::post(const Backend& backend, const std::string
                           result->get_header_value("Content-Type")};
 }
 
-int HttplibUpstream::post_stream(const Backend& backend, const std::string& path,
-                                 const std::string& body, const ChunkSink& sink) {
+UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std::string& path,
+                                              const std::string& body, const ChunkSink& sink) {
   auto client = make_client(backend, timeouts_);
 
   httplib::Request request;
@@ -39,19 +39,27 @@ int HttplibUpstream::post_stream(const Backend& backend, const std::string& path
   request.set_header("Content-Type", "application/json");
   request.set_header("Accept", "text/event-stream");
 
-  int status = 0;
-  request.response_handler = [&status](const httplib::Response& response) {
-    status = response.status;
+  UpstreamResponse response;
+  request.response_handler = [&response](const httplib::Response& head) {
+    response.status = head.status;
+    response.content_type = head.get_header_value("Content-Type");
     return true;
   };
-  request.content_receiver = [&sink](const char* data, std::size_t length, std::uint64_t,
-                                     std::uint64_t) {
-    return sink(std::string_view(data, length));
+  request.content_receiver = [&response, &sink](const char* data, std::size_t length,
+                                                std::uint64_t, std::uint64_t) {
+    const std::string_view chunk(data, length);
+    if (response.status >= 200 && response.status < 300) return sink(chunk);
+    response.body.append(chunk);
+    return true;
   };
 
   const auto result = client.send(request);
-  if (!result && status == 0) return 0;
-  return status;
+  // A read error after the headers is a truncated stream, not a success. A
+  // cancellation means the client went away, which is not the backend's fault.
+  if (!result && result.error() != httplib::Error::Canceled) {
+    return UpstreamResponse{0, httplib::to_string(result.error()), "text/plain"};
+  }
+  return response;
 }
 
 }  // namespace ir

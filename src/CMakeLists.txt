@@ -11,7 +11,9 @@ add_library(ir_core
   metrics/exporters.cpp
   telemetry/shared_library.cpp
   telemetry/nvml_telemetry.cpp
-  telemetry/telemetry.cpp
+  telemetry/simulated_telemetry.cpp
+  telemetry/telemetry_factory.cpp
+  telemetry/telemetry_sampler.cpp
   upstream/openai_protocol.cpp
   upstream/httplib_upstream.cpp
   net/background_listener.cpp

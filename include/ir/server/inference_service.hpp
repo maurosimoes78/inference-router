@@ -17,7 +17,7 @@ struct PreparedRequest {
   RoutedRequest route;
   ApiKind kind = ApiKind::ChatCompletions;
   bool stream = false;
-  std::string upstream_body;  // client body with "model" rewritten for the backend
+  std::string upstream_body;  // client body with only "model" rewritten
 };
 
 // Application service: parse -> route -> forward -> measure -> publish. It is
@@ -32,8 +32,10 @@ class InferenceService {
 
   [[nodiscard]] UpstreamResponse execute(const PreparedRequest& request);
 
-  // Relays the upstream stream to `downstream`; returns the upstream status.
-  int execute_stream(const PreparedRequest& request, const UpstreamClient::ChunkSink& downstream);
+  // Relays a successful upstream stream to `downstream`. The returned
+  // response carries the status and, for failures, the upstream error body.
+  UpstreamResponse execute_stream(const PreparedRequest& request,
+                                  const UpstreamClient::ChunkSink& downstream);
 
  private:
   std::shared_ptr<const Router> router_;

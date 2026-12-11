@@ -9,6 +9,7 @@ namespace ir {
 // A stand-in for an OpenAI-compatible inference server, used by the demo and
 // the integration tests. It produces deterministic text at a configurable
 // speed, streamed (SSE) or buffered, and reports exact token usage.
+// Facade over the HTTP stack, with the implementation behind a PIMPL.
 class FakeUpstreamServer {
  public:
   struct Options {

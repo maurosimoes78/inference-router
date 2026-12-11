@@ -12,6 +12,7 @@
 
 #include "ir/metrics/exporters.hpp"
 #include "net/background_listener.hpp"
+#include "net/wire_format.hpp"
 
 namespace ir {
 namespace {
@@ -20,14 +21,13 @@ using nlohmann::json;
 
 constexpr const char* kJson = "application/json";
 
-json error_body(const std::string& message, const char* type) {
-  return {{"error", {{"message", message}, {"type", type}}}};
-}
+// Every open stream (completions or dashboard events) holds one thread.
+constexpr std::size_t kThreads = 64;
 
 void reply_error(httplib::Response& response, int status, const std::string& message,
                  const char* type) {
   response.status = status;
-  response.set_content(error_body(message, type).dump(), kJson);
+  response.set_content(net::error_body(message, type).dump(), kJson);
 }
 
 void set_route_headers(httplib::Response& response, const RoutedRequest& route) {
@@ -37,6 +37,12 @@ void set_route_headers(httplib::Response& response, const RoutedRequest& route) 
   response.set_header("X-Router-Tier", std::string(to_string(route.backend.tier)));
   response.set_header("X-Router-Reason", route.decision.reason);
   response.set_header("X-Router-Complexity", complexity);
+}
+
+std::string upstream_failure(const Backend& backend, const UpstreamResponse& upstream) {
+  if (upstream.status == 0) return "backend '" + backend.name + "' unreachable: " + upstream.body;
+  return "backend '" + backend.name + "' answered " + std::to_string(upstream.status) + ": " +
+         upstream.body;
 }
 
 // Read-only endpoints may be polled by a dashboard served from another origin.
@@ -53,7 +59,7 @@ struct ProxyServer::Impl {
   std::shared_ptr<const BackendRegistry> registry;
 
   httplib::Server server;
-  net::BackgroundListener listener{server, 32};
+  net::BackgroundListener listener{server, kThreads};
 
   std::atomic<bool> stopping{false};
   std::mutex mutex;
@@ -136,8 +142,7 @@ struct ProxyServer::Impl {
     if (!prepared->stream) {
       const auto upstream = service->execute(*prepared);
       if (upstream.status == 0) {
-        return reply_error(res, 502, "backend '" + prepared->route.backend.name +
-                                         "' unreachable: " + upstream.body,
+        return reply_error(res, 502, upstream_failure(prepared->route.backend, upstream),
                            "upstream_error");
       }
       res.status = upstream.status;
@@ -147,27 +152,44 @@ struct ProxyServer::Impl {
 
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(
-        "text/event-stream", [svc = service, prepared](std::size_t, httplib::DataSink& sink) {
-          const int status = svc->execute_stream(*prepared, [&sink](std::string_view chunk) {
-            return sink.write(chunk.data(), chunk.size());
-          });
-          if (status == 0) {
-            const auto frame = "data: " +
-                               error_body("backend '" + prepared->route.backend.name +
-                                              "' unreachable",
-                                          "upstream_error")
-                                   .dump() +
-                               "\n\n";
-            sink.write(frame.data(), frame.size());
-          }
-          sink.done();
+        "text/event-stream", [this, prepared](std::size_t, httplib::DataSink& sink) {
+          relay_stream(*prepared, sink);
           return true;
         });
   }
 
+  // Runs on the HTTP thread after the headers were sent, where an exception
+  // would terminate the process, so every failure becomes an SSE error event.
+  void relay_stream(const PreparedRequest& prepared, httplib::DataSink& sink) {
+    std::string failure;
+    try {
+      const auto upstream = service->execute_stream(prepared, [this, &sink](std::string_view chunk) {
+        return !stopping.load() && sink.write(chunk.data(), chunk.size());
+      });
+      if (upstream.status < 200 || upstream.status >= 300) {
+        failure = upstream_failure(prepared.route.backend, upstream);
+      }
+    } catch (const std::exception& error) {
+      failure = error.what();
+    }
+    if (!failure.empty()) {
+      const auto frame = net::sse_frame(net::error_body(failure, "upstream_error").dump());
+      sink.write(frame.data(), frame.size());
+    }
+    sink.done();
+  }
+
+  void set_stopping(bool value) {
+    {
+      const std::lock_guard lock(mutex);
+      stopping = value;
+    }
+    wake.notify_all();
+  }
+
   bool stream_events(httplib::DataSink& sink) {
     while (!stopping.load()) {
-      const auto frame = "event: metrics\ndata: " + to_json(metrics->snapshot()).dump() + "\n\n";
+      const auto frame = net::sse_frame(to_json(metrics->snapshot()).dump(), "metrics");
       if (!sink.write(frame.data(), frame.size())) return false;
       std::unique_lock lock(mutex);
       wake.wait_for(lock, options.event_interval, [this] { return stopping.load(); });
@@ -209,12 +231,15 @@ ProxyServer::ProxyServer(ServerOptions options, std::shared_ptr<InferenceService
 
 ProxyServer::~ProxyServer() { stop(); }
 
-void ProxyServer::start() { impl_->listener.start(impl_->options.host, impl_->options.port); }
+void ProxyServer::start() {
+  if (impl_->listener.running()) return;
+  impl_->set_stopping(false);
+  impl_->listener.start(impl_->options.host, impl_->options.port);
+}
 
 void ProxyServer::stop() {
   if (!impl_->listener.running()) return;
-  impl_->stopping = true;
-  impl_->wake.notify_all();
+  impl_->set_stopping(true);
   impl_->listener.stop();
 }
 

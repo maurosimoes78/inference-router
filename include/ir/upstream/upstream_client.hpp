@@ -28,10 +28,11 @@ class UpstreamClient {
   [[nodiscard]] virtual UpstreamResponse post(const Backend& backend, const std::string& path,
                                               const std::string& body) = 0;
 
-  // Streams the response body into `sink`; returns the HTTP status (0 when
-  // unreachable). Non-2xx bodies are also delivered to the sink.
-  virtual int post_stream(const Backend& backend, const std::string& path,
-                          const std::string& body, const ChunkSink& sink) = 0;
+  // Streams a 2xx response body into `sink`. A non-2xx body is not streamed:
+  // it is returned in the response instead, so callers can report it.
+  // status 0 means the backend could not be reached.
+  virtual UpstreamResponse post_stream(const Backend& backend, const std::string& path,
+                                       const std::string& body, const ChunkSink& sink) = 0;
 };
 
 // Adapter over cpp-httplib's blocking client.
@@ -47,8 +48,8 @@ class HttplibUpstream final : public UpstreamClient {
 
   [[nodiscard]] UpstreamResponse post(const Backend& backend, const std::string& path,
                                       const std::string& body) override;
-  int post_stream(const Backend& backend, const std::string& path, const std::string& body,
-                  const ChunkSink& sink) override;
+  UpstreamResponse post_stream(const Backend& backend, const std::string& path,
+                               const std::string& body, const ChunkSink& sink) override;
 
  private:
   Timeouts timeouts_;

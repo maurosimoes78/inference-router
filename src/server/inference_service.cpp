@@ -13,8 +13,11 @@ double elapsed_ms(Clock::time_point from, Clock::time_point to) {
 }
 
 // Builds the record shared by the streamed and the buffered paths.
+// `decode_rate` is the streamed decode speed when it could be measured;
+// otherwise the speed is end-to-end (tokens over the whole request).
 RequestRecord make_record(const PreparedRequest& request, int status, Clock::time_point started,
-                          Clock::time_point first_token, std::uint64_t tokens) {
+                          Clock::time_point first_token, std::uint64_t tokens,
+                          std::optional<double> decode_rate) {
   const auto finished = Clock::now();
   RequestRecord record;
   record.finished_at = std::chrono::system_clock::now();
@@ -28,12 +31,9 @@ RequestRecord make_record(const PreparedRequest& request, int status, Clock::tim
   record.time_to_first_token_ms = elapsed_ms(started, first_token);
   record.completion_tokens = tokens;
 
-  // Generation speed is measured from the first token, so queueing and
-  // prompt processing do not dilute it.
-  const double generation_s = std::chrono::duration<double>(finished - first_token).count();
   const double total_s = std::chrono::duration<double>(finished - started).count();
-  const double window_s = request.stream && generation_s > 0.0 ? generation_s : total_s;
-  record.tokens_per_second = window_s > 0.0 ? static_cast<double>(tokens) / window_s : 0.0;
+  record.tokens_per_second =
+      decode_rate.value_or(total_s > 0.0 ? static_cast<double>(tokens) / total_s : 0.0);
   return record;
 }
 
@@ -54,10 +54,6 @@ PreparedRequest InferenceService::prepare(const nlohmann::json& body, ApiKind ki
 
   nlohmann::json forwarded = body;
   forwarded["model"] = prepared.route.backend.model;
-  if (prepared.stream) {
-    // Ask OpenAI-compatible servers to append exact usage to the stream.
-    forwarded["stream_options"] = {{"include_usage", true}};
-  }
   prepared.upstream_body = forwarded.dump();
   return prepared;
 }
@@ -73,24 +69,26 @@ UpstreamResponse InferenceService::execute(const PreparedRequest& request) {
     if (!parsed.is_discarded()) tokens = completion_tokens(parsed);
   }
   const auto finished = Clock::now();
-  hub_->publish(make_record(request, response.status, started, finished, tokens));
+  hub_->publish(make_record(request, response.status, started, finished, tokens, std::nullopt));
   return response;
 }
 
-int InferenceService::execute_stream(const PreparedRequest& request,
-                                     const UpstreamClient::ChunkSink& downstream) {
+UpstreamResponse InferenceService::execute_stream(const PreparedRequest& request,
+                                                 const UpstreamClient::ChunkSink& downstream) {
   const auto started = Clock::now();
   TokenMeter meter;
-  const int status = upstream_->post_stream(
+  auto response = upstream_->post_stream(
       request.route.backend, std::string(upstream_path(request.kind)), request.upstream_body,
       [&](std::string_view chunk) {
         meter.feed(chunk);
         return downstream(chunk);
       });
 
+  meter.finish();
   const auto first_token = meter.first_token_at().value_or(Clock::now());
-  hub_->publish(make_record(request, status, started, first_token, meter.tokens()));
-  return status;
+  hub_->publish(make_record(request, response.status, started, first_token, meter.tokens(),
+                            meter.tokens_per_second()));
+  return response;
 }
 
 }  // namespace ir

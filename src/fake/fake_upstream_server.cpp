@@ -10,7 +10,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ir/upstream/openai_protocol.hpp"
 #include "net/background_listener.hpp"
+#include "net/wire_format.hpp"
 
 namespace ir {
 namespace {
@@ -32,21 +34,6 @@ long long unix_seconds() {
 
 std::string token_at(int index) {
   return kVocabulary[static_cast<std::size_t>(index) % kVocabulary.size()];
-}
-
-int requested_tokens(const json& body, int fallback) {
-  for (const char* key : {"max_tokens", "max_completion_tokens", "n_predict"}) {
-    if (body.contains(key) && body[key].is_number_integer()) {
-      return std::clamp(body[key].get<int>(), 1, kMaxTokens);
-    }
-  }
-  return fallback;
-}
-
-int prompt_tokens(const json& body) {
-  const auto text = body.contains("messages") ? body["messages"].dump()
-                                              : body.value("prompt", json("")).dump();
-  return static_cast<int>(text.size() / 4);
 }
 
 }  // namespace
@@ -114,16 +101,21 @@ struct FakeUpstreamServer::Impl {
 
   void complete(const httplib::Request& req, httplib::Response& res, bool chat) {
     const auto body = json::parse(req.body, nullptr, false);
-    if (body.is_discarded() || !body.is_object()) {
+    ChatRequest request;
+    try {
+      request = parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions);
+    } catch (const std::invalid_argument& error) {
       res.status = 400;
-      res.set_content(R"({"error":{"message":"invalid JSON"}})", "application/json");
+      res.set_content(net::error_body(error.what(), "invalid_request_error").dump(),
+                      "application/json");
       return;
     }
     ++served;
-    const int tokens = requested_tokens(body, options.default_max_tokens);
-    const int prompt = prompt_tokens(body);
+    const int tokens =
+        std::clamp(request.max_tokens.value_or(options.default_max_tokens), 1, kMaxTokens);
+    const auto prompt = static_cast<int>(estimate_tokens(prompt_text(request)));
 
-    if (!body.value("stream", false)) {
+    if (!request.stream) {
       pause(options.first_token_delay + token_period() * tokens);
       std::string text;
       for (int i = 0; i < tokens; ++i) text += token_at(i);
@@ -140,7 +132,7 @@ struct FakeUpstreamServer::Impl {
         "text/event-stream",
         [this, chat, tokens, prompt, include_usage](std::size_t, httplib::DataSink& sink) {
           const auto send = [&sink](const json& payload) {
-            const auto frame = "data: " + payload.dump() + "\n\n";
+            const auto frame = net::sse_frame(payload.dump());
             return sink.write(frame.data(), frame.size());
           };
           pause(options.first_token_delay);
@@ -173,7 +165,11 @@ FakeUpstreamServer::FakeUpstreamServer(Options options)
 
 FakeUpstreamServer::~FakeUpstreamServer() { stop(); }
 
-void FakeUpstreamServer::start() { impl_->listener.start(impl_->options.host, impl_->options.port); }
+void FakeUpstreamServer::start() {
+  if (impl_->listener.running()) return;
+  impl_->stopping = false;
+  impl_->listener.start(impl_->options.host, impl_->options.port);
+}
 
 void FakeUpstreamServer::stop() {
   if (!impl_->listener.running()) return;
