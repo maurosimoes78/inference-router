@@ -14,11 +14,14 @@
 
 #include "cli_main.hpp"
 #include "ir/upstream/httplib_upstream.hpp"
+#include "ir/server/api_paths.hpp"
 #include "ir/upstream/openai_protocol.hpp"
 
 namespace {
 
 using nlohmann::json;
+
+constexpr int kMaxConcurrency = 256;
 
 const std::string kChatPath(ir::upstream_path(ir::ApiKind::ChatCompletions));
 
@@ -63,13 +66,20 @@ json make_body(std::mt19937& rng, bool stream) {
 int run(const CliArgs& args) {
   const ir::Backend router{"router", ir::Tier::Light, args.get("url", "http://127.0.0.1:8080"), ""};
   const int total = args.get_int("requests", 40);
-  const int concurrency = std::max(1, args.get_int("concurrency", 4));
+  const int concurrency = args.get_int("concurrency", 4);
   const double stream_ratio = args.get_double("stream-ratio", 0.5);
+  if (total < 0) throw std::invalid_argument("--requests must not be negative");
+  if (concurrency < 1 || concurrency > kMaxConcurrency) {
+    throw std::invalid_argument("--concurrency must be within 1.." + std::to_string(kMaxConcurrency));
+  }
+  if (!(stream_ratio >= 0.0 && stream_ratio <= 1.0)) {
+    throw std::invalid_argument("--stream-ratio must be within 0..1");
+  }
   const auto seed = static_cast<unsigned>(args.get_int("seed", 7));
 
   std::atomic<int> next{0};
   std::atomic<int> failures{0};
-  std::vector<std::thread> clients;
+  std::vector<std::jthread> clients;  // joined on every path, exceptions included
   for (int c = 0; c < concurrency; ++c) {
     clients.emplace_back([&, c] {
       std::mt19937 rng(seed + static_cast<unsigned>(c));
@@ -89,7 +99,7 @@ int run(const CliArgs& args) {
   for (auto& client : clients) client.join();
 
   httplib::Client http(router.base_url);
-  const auto metrics = http.Get("/api/metrics");
+  const auto metrics = http.Get(std::string(ir::kApiMetricsPath));
   std::cout << "sent " << total << " requests, " << failures.load() << " failed\n";
   if (metrics && metrics->status == 200) {
     const auto snapshot = json::parse(metrics->body);
