@@ -1,5 +1,6 @@
 #include "ir/routing/backend_registry.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace ir {
@@ -8,11 +9,20 @@ BackendRegistry::BackendRegistry(std::vector<Backend> backends) : backends_(std:
   if (backends_.empty()) throw std::invalid_argument("at least one backend is required");
 }
 
+namespace {
+
+// A client may pin a backend by its name or by the upstream model it serves.
+bool serves(const Backend& backend, std::string_view name_or_model) {
+  return backend.name == name_or_model || backend.model == name_or_model;
+}
+
+}  // namespace
+
 std::optional<Backend> BackendRegistry::find(std::string_view name_or_model) const {
-  for (const auto& backend : backends_) {
-    if (backend.name == name_or_model || backend.model == name_or_model) return backend;
-  }
-  return std::nullopt;
+  const auto it = std::find_if(backends_.begin(), backends_.end(),
+                               [&](const Backend& backend) { return serves(backend, name_or_model); });
+  if (it == backends_.end()) return std::nullopt;
+  return *it;
 }
 
 Backend BackendRegistry::pick(Tier tier) const {
@@ -29,8 +39,8 @@ Backend BackendRegistry::pick(Tier tier) const {
 std::optional<Backend> BackendRegistry::pick_pinned(std::string_view name_or_model) const {
   std::vector<const Backend*> replicas;
   for (const auto& backend : backends_) {
-    if (backend.name == name_or_model) return backend;
-    if (backend.model == name_or_model) replicas.push_back(&backend);
+    if (backend.name == name_or_model) return backend;  // a name beats a model id
+    if (serves(backend, name_or_model)) replicas.push_back(&backend);
   }
   if (replicas.empty()) return std::nullopt;
   const std::lock_guard lock(model_mutex_);
