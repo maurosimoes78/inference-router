@@ -73,7 +73,11 @@ class TokenMeter {
  private:
   void consume_line(std::string_view line, Clock::time_point now);
 
+  // Longest SSE line kept; a longer one is dropped instead of growing forever.
+  static constexpr std::size_t kMaxLineBytes = 1u << 20;
+
   std::string buffer_;
+  bool dropping_line_ = false;
   std::uint64_t deltas_ = 0;
   std::optional<std::uint64_t> reported_;
   std::optional<Clock::time_point> first_token_at_;

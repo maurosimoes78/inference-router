@@ -184,6 +184,14 @@ TEST(TokenMeter, FinishParsesUnterminatedLine) {
   EXPECT_EQ(meter.tokens(), 1U);
 }
 
+TEST(TokenMeter, DropsOversizedLinesAndRecovers) {
+  TokenMeter meter;
+  meter.feed("data: ");
+  for (int i = 0; i < 40; ++i) meter.feed(std::string(64 * 1024, 'x'));  // 2.5 MiB, no newline
+  meter.feed("tail of the junk line\n\n" + test::content_delta("ok"));
+  EXPECT_EQ(meter.tokens(), 1U);
+}
+
 TEST(TokenMeter, IgnoresGarbage) {
   TokenMeter meter;
   meter.feed("data: not json\n\nevent: ping\n\ndata: {\"choices\":\"x\"}\n\n");
