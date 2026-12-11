@@ -209,12 +209,12 @@ void TokenMeter::feed(std::string_view chunk, Clock::time_point now) {
     start = pos = next;
   }
   buffer_.erase(0, start);
-  if (buffer_.size() > kMaxLineBytes) {
-    // A trailing CR already ends the line: keep it so the next read can pair
-    // it with an LF; otherwise skip the rest of the line.
-    const bool line_ended = buffer_.back() == '\r';
+  // A trailing CR already ends the line (it is kept so the next read can pair
+  // it with an LF), so it does not count towards the line's length.
+  const bool line_ended = !buffer_.empty() && buffer_.back() == '\r';
+  if (buffer_.size() - (line_ended ? 1 : 0) > kMaxLineBytes) {
     buffer_.assign(line_ended ? "\r" : "");
-    dropping_line_ = !line_ended;
+    dropping_line_ = !line_ended;  // otherwise skip the rest of the line
   }
 }
 

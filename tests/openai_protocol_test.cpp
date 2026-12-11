@@ -219,6 +219,18 @@ TEST(TokenMeter, AcceptsEveryLineEndingEvenWhenSplit) {
   }
 }
 
+TEST(TokenMeter, KeepsALineOfExactlyTheLimitEndedByASplitCrLf) {
+  const std::string head = R"(data: {"choices":[{"delta":{"content":")";
+  const std::string tail = R"("}}]})";
+  const std::size_t limit = 1u << 20;  // TokenMeter's longest kept line
+  const std::string line = head + std::string(limit - head.size() - tail.size(), 'x') + tail;
+  ASSERT_EQ(line.size(), limit);
+  TokenMeter meter;
+  meter.feed(line + "\r");
+  meter.feed("\n\r\n");
+  EXPECT_EQ(meter.tokens(), 1U);
+}
+
 TEST(TokenMeter, IgnoresGarbage) {
   TokenMeter meter;
   meter.feed("data: not json\n\nevent: ping\n\ndata: {\"choices\":\"x\"}\n\n");
