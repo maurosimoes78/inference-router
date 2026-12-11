@@ -254,7 +254,7 @@ scripts\demo.ps1 -BuildDir build -Requests 200 -Telemetry mock-stress
 | Requested output (`max_tokens`) | 2048 | 0.075 |
 
 It is deliberately simple and predictable. Weights and keywords are constructor parameters,
-and a new estimator is one class plus one line in `make_estimator`.
+and a new estimator is one class plus one row in the estimator factory table.
 
 ## HTTP API
 
@@ -290,7 +290,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 119 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 120 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
