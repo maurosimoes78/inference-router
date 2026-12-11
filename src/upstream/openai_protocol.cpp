@@ -1,0 +1,151 @@
+#include "ir/upstream/openai_protocol.hpp"
+
+#include <stdexcept>
+
+#include <nlohmann/json.hpp>
+
+namespace ir {
+namespace {
+
+using nlohmann::json;
+
+// Message content is either a string or an array of typed parts.
+std::string content_text(const json& content) {
+  if (content.is_string()) return content.get<std::string>();
+  std::string text;
+  if (!content.is_array()) return text;
+  for (const auto& part : content) {
+    if (part.is_object() && part.value("type", "") == "text" && part.contains("text") &&
+        part["text"].is_string()) {
+      if (!text.empty()) text.push_back('\n');
+      text += part["text"].get<std::string>();
+    }
+  }
+  return text;
+}
+
+std::optional<int> max_tokens(const json& body) {
+  for (const char* key : {"max_tokens", "max_completion_tokens", "n_predict"}) {
+    if (body.contains(key) && body[key].is_number_integer()) return body[key].get<int>();
+  }
+  return std::nullopt;
+}
+
+std::string_view trim_cr(std::string_view line) {
+  if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+  return line;
+}
+
+// Text produced by one choice, either a full response or a stream delta.
+std::string choice_text(const json& choice) {
+  if (!choice.is_object()) return {};
+  for (const char* container : {"message", "delta"}) {
+    if (choice.contains(container) && choice[container].is_object()) {
+      const auto& inner = choice[container];
+      if (inner.contains("content")) return content_text(inner["content"]);
+    }
+  }
+  if (choice.contains("text") && choice["text"].is_string()) return choice["text"].get<std::string>();
+  return {};
+}
+
+std::optional<std::uint64_t> reported_tokens(const json& payload) {
+  if (!payload.contains("usage") || !payload["usage"].is_object()) return std::nullopt;
+  const auto& usage = payload["usage"];
+  if (usage.contains("completion_tokens") && usage["completion_tokens"].is_number_unsigned()) {
+    return usage["completion_tokens"].get<std::uint64_t>();
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+std::string_view upstream_path(ApiKind kind) noexcept {
+  return kind == ApiKind::ChatCompletions ? "/v1/chat/completions" : "/v1/completions";
+}
+
+ChatRequest parse_request(const json& body, ApiKind kind) {
+  if (!body.is_object()) throw std::invalid_argument("request body must be a JSON object");
+
+  ChatRequest request;
+  request.model = body.contains("model") && body["model"].is_string()
+                      ? body["model"].get<std::string>()
+                      : std::string{};
+  request.max_tokens = max_tokens(body);
+  request.stream = body.value("stream", false);
+
+  if (kind == ApiKind::ChatCompletions) {
+    if (!body.contains("messages") || !body["messages"].is_array() || body["messages"].empty()) {
+      throw std::invalid_argument("'messages' must be a non-empty array");
+    }
+    for (const auto& message : body["messages"]) {
+      if (!message.is_object()) throw std::invalid_argument("each message must be an object");
+      request.messages.push_back(
+          {message.value("role", "user"),
+           message.contains("content") ? content_text(message["content"]) : std::string{}});
+    }
+    return request;
+  }
+
+  if (!body.contains("prompt")) throw std::invalid_argument("'prompt' is required");
+  const auto& prompt = body["prompt"];
+  if (prompt.is_string()) {
+    request.messages.push_back({"user", prompt.get<std::string>()});
+  } else if (prompt.is_array()) {
+    for (const auto& part : prompt) {
+      if (part.is_string()) request.messages.push_back({"user", part.get<std::string>()});
+    }
+  }
+  if (request.messages.empty()) throw std::invalid_argument("'prompt' must be text");
+  return request;
+}
+
+std::uint64_t estimate_tokens(std::string_view text) {
+  return text.empty() ? 0 : (text.size() + 3) / 4;
+}
+
+std::uint64_t completion_tokens(const json& response) {
+  if (auto reported = reported_tokens(response)) return *reported;
+  std::uint64_t tokens = 0;
+  if (response.contains("choices") && response["choices"].is_array()) {
+    for (const auto& choice : response["choices"]) tokens += estimate_tokens(choice_text(choice));
+  }
+  return tokens;
+}
+
+void TokenMeter::feed(std::string_view chunk, Clock::time_point now) {
+  buffer_.append(chunk);
+  std::size_t start = 0;
+  for (auto end = buffer_.find('\n', start); end != std::string::npos;
+       end = buffer_.find('\n', start)) {
+    consume_line(trim_cr(std::string_view(buffer_).substr(start, end - start)), now);
+    start = end + 1;
+  }
+  buffer_.erase(0, start);
+}
+
+void TokenMeter::consume_line(std::string_view line, Clock::time_point now) {
+  constexpr std::string_view prefix = "data:";
+  if (line.substr(0, prefix.size()) != prefix) return;
+  line.remove_prefix(prefix.size());
+  while (!line.empty() && line.front() == ' ') line.remove_prefix(1);
+
+  if (line == "[DONE]") {
+    done_ = true;
+    return;
+  }
+  const auto payload = json::parse(line, nullptr, /*allow_exceptions=*/false);
+  if (payload.is_discarded() || !payload.is_object()) return;
+
+  if (auto reported = reported_tokens(payload)) reported_ = reported;
+  if (!payload.contains("choices") || !payload["choices"].is_array()) return;
+  for (const auto& choice : payload["choices"]) {
+    if (choice_text(choice).empty()) continue;
+    ++deltas_;
+    if (!first_token_at_) first_token_at_ = now;
+  }
+}
+
+std::uint64_t TokenMeter::tokens() const noexcept { return reported_.value_or(deltas_); }
+
+}  // namespace ir
