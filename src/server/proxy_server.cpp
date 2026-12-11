@@ -23,6 +23,10 @@ constexpr std::size_t kThreads = 64;
 // Largest partial event held back while waiting for its blank line.
 constexpr std::size_t kMaxPendingBytes = 1u << 20;
 
+// Longest SSE blank line ("\r\n\r\n") minus one: a separator can start that
+// many bytes before the end of what was already searched.
+constexpr std::size_t kLongestSeparator = 3;
+
 void set_route_headers(httplib::Response& response, const RoutedRequest& route) {
   char complexity[16];
   std::snprintf(complexity, sizeof complexity, "%.3f", route.complexity);
@@ -162,25 +166,38 @@ struct ProxyServer::Impl {
   // a stream cut mid-event never reaches the client as a broken event. When
   // the router stops, open streams are cancelled with an error event.
   void relay_stream(const PreparedRequest& prepared, httplib::DataSink& sink) {
-    std::string pending;  // bytes after the last complete event
+    std::string pending;         // bytes after the last complete event
+    std::size_t searched = 0;    // prefix of `pending` already searched for a blank line
+    bool partial_sent = false;   // an oversized event was passed through unfinished
     const auto flush = [&](std::size_t length) {
       const bool written = length == 0 || sink.write(pending.data(), length);
       pending.erase(0, length);
+      searched = pending.size();
       return written;
+    };
+    const auto on_chunk = [&](std::string_view chunk) {
+      pending.append(chunk);
+      // Only the new bytes (and a separator that may straddle reads) are searched.
+      const std::size_t from = searched > kLongestSeparator ? searched - kLongestSeparator : 0;
+      std::size_t end = wire::complete_events_length(std::string_view(pending).substr(from));
+      if (end > 0) {
+        end += from;
+        partial_sent = false;
+      }
+      searched = pending.size();
+      // An upstream that never ends an event is passed through rather than
+      // buffered without bound.
+      if (pending.size() > kMaxPendingBytes) {
+        end = pending.size();
+        partial_sent = true;
+      }
+      return flush(end);
     };
 
     std::string failure;
     try {
-      const auto upstream = service->execute_stream(
-          prepared,
-          [&](std::string_view chunk) {
-            pending.append(chunk);
-            // An upstream that never ends an event is passed through rather
-            // than buffered without bound.
-            return flush(pending.size() > kMaxPendingBytes ? pending.size()
-                                                           : wire::complete_events_length(pending));
-          },
-          [this] { return stop().stopping(); });
+      const auto upstream =
+          service->execute_stream(prepared, on_chunk, [this] { return stop().stopping(); });
       if (upstream.ok()) {
         flush(pending.size());  // a final event without its blank line
       } else {
@@ -192,6 +209,9 @@ struct ProxyServer::Impl {
       failure = "internal error";
     }
     if (!failure.empty()) {
+      // Close an event that was passed through unfinished, so the error is
+      // not glued onto it.
+      if (partial_sent) sink.write("\n\n", 2);
       net::write_event(sink, wire::to_text(wire::error_body(failure, wire::kUpstreamError)));
     }
     sink.done();

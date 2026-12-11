@@ -20,7 +20,7 @@ struct ServerOptions {
 
 // Facade over the HTTP stack. Exposes the OpenAI-compatible proxy endpoints,
 // the metrics API (JSON, SSE, Prometheus) and the dashboard. The HTTP library
-// stays behind the PIMPL so it never leaks into other translation units.
+// stays behind the PIMPL, out of the library's public headers.
 class ProxyServer {
  public:
   ProxyServer(ServerOptions options, std::shared_ptr<InferenceService> service,
