@@ -69,8 +69,7 @@ UpstreamResponse InferenceService::execute(const PreparedRequest& request) {
     const auto parsed = nlohmann::json::parse(response.body, nullptr, false);
     if (!parsed.is_discarded()) tokens = completion_tokens(parsed);
   }
-  const auto finished = Clock::now();
-  hub_->publish(make_record(request, response.status, started, finished, tokens, std::nullopt));
+  hub_->publish(make_record(request, response.status, started, std::nullopt, tokens, std::nullopt));
   return response;
 }
 

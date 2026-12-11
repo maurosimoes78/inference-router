@@ -44,17 +44,17 @@ struct FakeUpstreamServer::Impl {
   explicit Impl(Options opts) : options(std::move(opts)) {
     if (options.tokens_per_second <= 0.0) throw std::invalid_argument("tokens_per_second must be > 0");
 
-    server.Post("/v1/chat/completions", [this](const httplib::Request& req, httplib::Response& res) {
+    server.Post(std::string(upstream_path(ApiKind::ChatCompletions)), [this](const httplib::Request& req, httplib::Response& res) {
       complete(req, res, /*chat=*/true);
     });
-    server.Post("/v1/completions", [this](const httplib::Request& req, httplib::Response& res) {
+    server.Post(std::string(upstream_path(ApiKind::Completions)), [this](const httplib::Request& req, httplib::Response& res) {
       complete(req, res, /*chat=*/false);
     });
     server.Get("/v1/models", [this](const httplib::Request&, httplib::Response& res) {
       net::reply_json(res, {{"object", "list"},
                             {"data", {{{"id", options.model}, {"object", "model"}}}}});
     });
-    server.Get("/health", [](const httplib::Request&, httplib::Response& res) {
+    server.Get("/healthz", [](const httplib::Request&, httplib::Response& res) {
       net::reply_health(res);
     });
   }
@@ -100,7 +100,7 @@ struct FakeUpstreamServer::Impl {
     try {
       request = parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions);
     } catch (const std::invalid_argument& error) {
-      return net::reply_error(res, 400, error.what(), "invalid_request_error");
+      return net::reply_error(res, 400, error.what(), net::kInvalidRequestError);
     }
     ++served;
     const int tokens =
@@ -118,37 +118,46 @@ struct FakeUpstreamServer::Impl {
       return;
     }
 
-    const bool include_usage =
-        body.contains("stream_options") && body["stream_options"].value("include_usage", false);
+    const bool include_usage = body.contains("stream_options") &&
+                               body["stream_options"].is_object() &&
+                               body["stream_options"].value("include_usage", false);
     net::reply_event_stream(
-        res,
-        [this, chat, tokens, prompt, include_usage](std::size_t, httplib::DataSink& sink) {
-          const auto send = [&sink](const json& payload) {
-            const auto frame = net::sse_frame(payload.dump());
-            return sink.write(frame.data(), frame.size());
-          };
-          pause(options.first_token_delay);
-          for (int i = 0; i < tokens; ++i) {
-            if (stopping) return false;
-            if (i > 0) pause(token_period());
-            json chunk = envelope(chat, true);
-            chunk["choices"] = json::array({choice(chat, token_at(i), nullptr, true)});
-            if (!send(chunk)) return false;
+        res, [this, chat, tokens, prompt, include_usage](std::size_t, httplib::DataSink& sink) {
+          // Runs outside httplib's exception handling: nothing may escape.
+          try {
+            return stream_tokens(sink, chat, tokens, prompt, include_usage);
+          } catch (...) {
+            return false;
           }
-          json last = envelope(chat, true);
-          last["choices"] = json::array({choice(chat, "", "length", true)});
-          send(last);
-          if (include_usage) {
-            json tail = envelope(chat, true);
-            tail["choices"] = json::array();
-            tail["usage"] = usage(prompt, tokens);
-            send(tail);
-          }
-          constexpr std::string_view done = "data: [DONE]\n\n";
-          sink.write(done.data(), done.size());
-          sink.done();
-          return true;
         });
+  }
+
+  bool stream_tokens(httplib::DataSink& sink, bool chat, int tokens, int prompt,
+                     bool include_usage) const {
+    const auto send = [&sink](std::string_view data) {
+      const auto frame = net::sse_frame(data);
+      return sink.write(frame.data(), frame.size());
+    };
+    pause(options.first_token_delay);
+    for (int i = 0; i < tokens; ++i) {
+      if (stopping) return false;
+      if (i > 0) pause(token_period());
+      json chunk = envelope(chat, true);
+      chunk["choices"] = json::array({choice(chat, token_at(i), nullptr, true)});
+      if (!send(net::to_text(chunk))) return false;
+    }
+    json last = envelope(chat, true);
+    last["choices"] = json::array({choice(chat, "", "length", true)});
+    send(net::to_text(last));
+    if (include_usage) {
+      json tail = envelope(chat, true);
+      tail["choices"] = json::array();
+      tail["usage"] = usage(prompt, tokens);
+      send(net::to_text(tail));
+    }
+    send("[DONE]");
+    sink.done();
+    return true;
   }
 };
 

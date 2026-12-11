@@ -33,6 +33,7 @@ void set_route_headers(httplib::Response& response, const RoutedRequest& route) 
 
 std::string upstream_failure(const Backend& backend, const UpstreamResponse& upstream) {
   if (upstream.status == 0) return "backend '" + backend.name + "' unreachable: " + upstream.body;
+  if (upstream.status == kClientClosedRequest) return "the client closed the request";
   return "backend '" + backend.name + "' answered " + std::to_string(upstream.status) + ": " +
          upstream.body;
 }
@@ -78,10 +79,10 @@ struct ProxyServer::Impl {
   }
 
   void register_routes() {
-    server.Post("/v1/chat/completions", [this](const httplib::Request& req, httplib::Response& res) {
+    server.Post(std::string(upstream_path(ApiKind::ChatCompletions)), [this](const httplib::Request& req, httplib::Response& res) {
       proxy(req, res, ApiKind::ChatCompletions);
     });
-    server.Post("/v1/completions", [this](const httplib::Request& req, httplib::Response& res) {
+    server.Post(std::string(upstream_path(ApiKind::Completions)), [this](const httplib::Request& req, httplib::Response& res) {
       proxy(req, res, ApiKind::Completions);
     });
     server.Get("/v1/models", [this](const httplib::Request&, httplib::Response& res) {
@@ -116,7 +117,7 @@ struct ProxyServer::Impl {
             message = e.what();
           } catch (...) {
           }
-          net::reply_error(res, 500, message, "server_error");
+          net::reply_error(res, 500, message, net::kServerError);
         });
 
     if (!options.dashboard_dir.empty() && !server.set_mount_point("/", options.dashboard_dir)) {
@@ -127,14 +128,14 @@ struct ProxyServer::Impl {
   void proxy(const httplib::Request& req, httplib::Response& res, ApiKind kind) {
     const auto body = json::parse(req.body, nullptr, false);
     if (body.is_discarded()) {
-      return net::reply_error(res, 400, "body is not valid JSON", "invalid_request_error");
+      return net::reply_error(res, 400, "body is not valid JSON", net::kInvalidRequestError);
     }
 
     std::shared_ptr<const PreparedRequest> prepared;
     try {
       prepared = std::make_shared<const PreparedRequest>(service->prepare(body, kind));
     } catch (const std::invalid_argument& error) {
-      return net::reply_error(res, 400, error.what(), "invalid_request_error");
+      return net::reply_error(res, 400, error.what(), net::kInvalidRequestError);
     }
     set_route_headers(res, prepared->route);
 
@@ -142,7 +143,7 @@ struct ProxyServer::Impl {
       const auto upstream = service->execute(*prepared);
       if (upstream.status == 0) {
         return net::reply_error(res, 502, upstream_failure(prepared->route.backend, upstream),
-                                "upstream_error");
+                                net::kUpstreamError);
       }
       res.status = upstream.status;
       res.set_content(upstream.body,
@@ -163,8 +164,9 @@ struct ProxyServer::Impl {
   void relay_stream(const PreparedRequest& prepared, httplib::DataSink& sink) {
     std::string failure;
     try {
-      const auto upstream = service->execute_stream(prepared, [this, &sink](std::string_view chunk) {
-        return !stopping.load() && sink.write(chunk.data(), chunk.size());
+      // In-flight streams are drained on stop; only new requests are refused.
+      const auto upstream = service->execute_stream(prepared, [&sink](std::string_view chunk) {
+        return sink.write(chunk.data(), chunk.size());
       });
       if (!upstream.ok()) failure = upstream_failure(prepared.route.backend, upstream);
     } catch (const std::exception& error) {
@@ -173,7 +175,7 @@ struct ProxyServer::Impl {
       failure = "internal error";
     }
     if (!failure.empty()) {
-      const auto frame = net::sse_frame(net::to_text(net::error_body(failure, "upstream_error")));
+      const auto frame = net::sse_frame(net::to_text(net::error_body(failure, net::kUpstreamError)));
       sink.write(frame.data(), frame.size());
     }
     sink.done();

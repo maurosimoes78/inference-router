@@ -11,6 +11,11 @@ inline constexpr const char* kJsonType = "application/json";
 inline constexpr const char* kEventStreamType = "text/event-stream";
 inline constexpr const char* kTextType = "text/plain";
 
+// OpenAI error types.
+inline constexpr const char* kInvalidRequestError = "invalid_request_error";
+inline constexpr const char* kUpstreamError = "upstream_error";
+inline constexpr const char* kServerError = "server_error";
+
 // Serialises without throwing: invalid UTF-8 (e.g. a Latin-1 upstream error
 // page) is replaced instead of raising json::type_error.
 inline std::string to_text(const nlohmann::json& value) {
