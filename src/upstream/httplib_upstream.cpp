@@ -75,6 +75,8 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
     return UpstreamResponse{kClientClosedRequest, "client closed request", wire::kTextType};
   }
   if (!result) return unreachable(result);
+  // httplib skips the response handler for bodiless statuses such as 204.
+  if (response.status == 0) response.status = result->status;
   return response;
 }
 
