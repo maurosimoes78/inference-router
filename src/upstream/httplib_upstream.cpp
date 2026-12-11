@@ -68,10 +68,9 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
 
   const auto result = client.send(request);
   // A read error after the headers is a truncated stream, not a success.
-  if (!result && result.error() == httplib::Error::Canceled && !response.ok() &&
-      response.status != 0) {
-    return response;  // the error body reached the cap; report what was kept
-  }
+  // A backend that answered with an error keeps its status even if the body
+  // was cut (cap reached, connection dropped): that status is the news.
+  if (!result && response.status != 0 && !response.ok()) return response;
   if (!result && result.error() == httplib::Error::Canceled) {
     return UpstreamResponse{kClientClosedRequest, "client closed request", wire::kTextType};
   }
