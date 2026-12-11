@@ -14,10 +14,13 @@
 
 #include "cli_main.hpp"
 #include "ir/upstream/httplib_upstream.hpp"
+#include "ir/upstream/openai_protocol.hpp"
 
 namespace {
 
 using nlohmann::json;
+
+const std::string kChatPath(ir::upstream_path(ir::ApiKind::ChatCompletions));
 
 const char* kUsage = R"(usage: ir-loadgen [options]
   --url <url>          router base URL (default http://127.0.0.1:8080)
@@ -76,9 +79,9 @@ int run(const CliArgs& args) {
         const bool stream = streamed(rng);
         const auto body = make_body(rng, stream).dump();
         const auto response =
-            stream ? client.post_stream(router, "/v1/chat/completions", body,
+            stream ? client.post_stream(router, kChatPath, body,
                                         [](std::string_view) { return true; })
-                   : client.post(router, "/v1/chat/completions", body);
+                   : client.post(router, kChatPath, body);
         if (!response.ok()) ++failures;
       }
     });

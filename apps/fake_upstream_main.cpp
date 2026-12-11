@@ -8,6 +8,8 @@
 
 namespace {
 
+constexpr int kDefaultPort = 9001;
+
 const char* kUsage = R"(usage: fake-upstream [options]
   --host <address>   listen address (default 127.0.0.1)
   --port <port>      listen port (default 9001)
@@ -18,11 +20,13 @@ const char* kUsage = R"(usage: fake-upstream [options]
 
 int run(const CliArgs& args) {
   ir::FakeUpstreamServer::Options options;
-  options.host = args.get("host", "127.0.0.1");
-  options.port = args.get_int("port", 9001);
-  options.model = args.get("model", "fake-model");
-  options.tokens_per_second = args.get_double("tps", 60.0);
-  options.first_token_delay = std::chrono::milliseconds(args.get_int("ttft-ms", 50));
+  options.port = kDefaultPort;
+  options.host = args.get("host", options.host);
+  options.port = args.get_int("port", options.port);
+  options.model = args.get("model", options.model);
+  options.tokens_per_second = args.get_double("tps", options.tokens_per_second);
+  options.first_token_delay = std::chrono::milliseconds(
+      args.get_int("ttft-ms", static_cast<int>(options.first_token_delay.count())));
 
   ir::FakeUpstreamServer server(options);
   server.start();

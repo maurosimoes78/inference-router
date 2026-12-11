@@ -47,10 +47,12 @@ nlohmann::json default_document() {
 ir::Config resolve_config(const CliArgs& args) {
   auto document = args.has("config") ? ir::load_config_document(args.get("config", ""))
                                      : default_document();
-  if (args.has("host")) document["listen"]["host"] = args.get("host", "");
-  if (args.has("port")) document["listen"]["port"] = args.get_int("port", 0);
-  if (args.has("telemetry")) document["telemetry"]["mode"] = args.get("telemetry", "");
-  if (args.has("dashboard")) document["dashboard_dir"] = args.get("dashboard", "");
+  if (args.has("host")) ir::override_setting(document, "listen", "host", args.get("host", ""));
+  if (args.has("port")) ir::override_setting(document, "listen", "port", args.get_int("port", 0));
+  if (args.has("telemetry")) {
+    ir::override_setting(document, "telemetry", "mode", args.get("telemetry", ""));
+  }
+  if (args.has("dashboard")) ir::override_setting(document, "", "dashboard_dir", args.get("dashboard", ""));
   return ir::parse_config(document);
 }
 
@@ -73,9 +75,11 @@ int run(const CliArgs& args) {
       ir::HttplibUpstream::Timeouts{config.connect_timeout, config.read_timeout});
   auto service = std::make_shared<ir::InferenceService>(router, upstream, hub);
 
-  ir::ProxyServer server(
-      ir::ServerOptions{config.host, config.port, config.dashboard_dir, std::chrono::seconds(1)},
-      service, metrics, registry);
+  ir::ServerOptions options;
+  options.host = config.host;
+  options.port = config.port;
+  options.dashboard_dir = config.dashboard_dir;
+  ir::ProxyServer server(options, service, metrics, registry);
 
   sampler->start();
   server.start();
