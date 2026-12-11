@@ -47,10 +47,10 @@ long long read_integer(const json& object, const char* key, long long fallback, 
   return number;
 }
 
-const json& section(const json& document, const char* key) {
+const json& section(const json& document, const char* key, const std::string& where = "") {
   static const json empty = json::object();
   if (!document.contains(key)) return empty;
-  if (!document[key].is_object()) throw ConfigError(std::string(key) + " must be an object");
+  if (!document[key].is_object()) throw ConfigError(field(where, key) + " must be an object");
   return document[key];
 }
 
@@ -127,7 +127,7 @@ Config parse_config(const json& document) {
   } catch (const std::invalid_argument& error) {
     throw ConfigError(std::string("routing.estimator: ") + error.what());
   }
-  const auto& pressure = section(routing, "gpu_pressure");
+  const auto& pressure = section(routing, "gpu_pressure", "routing");
   r.gpu_pressure_enabled = read<bool>(pressure, "enabled", r.gpu_pressure_enabled, "routing.gpu_pressure");
   r.max_vram_ratio = read<double>(pressure, "max_vram_ratio", r.max_vram_ratio, "routing.gpu_pressure");
   if (r.max_vram_ratio <= 0.0 || r.max_vram_ratio > 1.0) {
