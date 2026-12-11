@@ -1,0 +1,44 @@
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "ir/metrics/metrics_hub.hpp"
+#include "ir/routing/router.hpp"
+#include "ir/upstream/openai_protocol.hpp"
+#include "ir/upstream/upstream_client.hpp"
+
+namespace ir {
+
+// A request that has been parsed and routed, ready to be sent upstream.
+struct PreparedRequest {
+  RoutedRequest route;
+  ApiKind kind = ApiKind::ChatCompletions;
+  bool stream = false;
+  std::string upstream_body;  // client body with "model" rewritten for the backend
+};
+
+// Application service: parse -> route -> forward -> measure -> publish. It is
+// transport-agnostic; the HTTP layer only adapts requests and responses.
+class InferenceService {
+ public:
+  InferenceService(std::shared_ptr<const Router> router, std::shared_ptr<UpstreamClient> upstream,
+                   std::shared_ptr<const MetricsHub> hub);
+
+  // Throws std::invalid_argument for malformed requests.
+  [[nodiscard]] PreparedRequest prepare(const nlohmann::json& body, ApiKind kind) const;
+
+  [[nodiscard]] UpstreamResponse execute(const PreparedRequest& request);
+
+  // Relays the upstream stream to `downstream`; returns the upstream status.
+  int execute_stream(const PreparedRequest& request, const UpstreamClient::ChunkSink& downstream);
+
+ private:
+  std::shared_ptr<const Router> router_;
+  std::shared_ptr<UpstreamClient> upstream_;
+  std::shared_ptr<const MetricsHub> hub_;
+};
+
+}  // namespace ir
