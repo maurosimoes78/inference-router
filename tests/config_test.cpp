@@ -1,0 +1,97 @@
+#include <gtest/gtest.h>
+
+#include <nlohmann/json.hpp>
+
+#include "ir/config/config.hpp"
+
+namespace ir {
+namespace {
+
+using nlohmann::json;
+
+json minimal() {
+  return json::parse(R"({"backends":[
+    {"name":"small","tier":"light","url":"http://127.0.0.1:9001","model":"qwen"},
+    {"name":"big","tier":"heavy","url":"http://127.0.0.1:9002"}]})");
+}
+
+TEST(Config, AppliesDefaults) {
+  const auto config = parse_config(minimal());
+  EXPECT_EQ(config.host, "127.0.0.1");
+  EXPECT_EQ(config.port, 8080);
+  EXPECT_EQ(config.telemetry_mode, "auto");
+  EXPECT_EQ(config.routing.estimator, "heuristic");
+  ASSERT_EQ(config.backends.size(), 2U);
+  EXPECT_EQ(config.backends[0].model, "qwen");
+  EXPECT_EQ(config.backends[1].model, "big");  // model defaults to the name
+  EXPECT_EQ(config.backends[1].tier, Tier::Heavy);
+}
+
+TEST(Config, ReadsEverySection) {
+  auto document = minimal();
+  document["listen"] = {{"host", "0.0.0.0"}, {"port", 9000}};
+  document["routing"] = {{"estimator", "length"},
+                         {"complexity_threshold", 0.6},
+                         {"gpu_pressure", {{"enabled", false}, {"max_vram_ratio", 0.8}, {"max_temperature_c", 70}}}};
+  document["telemetry"] = {{"mode", "mock"}, {"interval_ms", 250}};
+  document["upstream"] = {{"connect_timeout_ms", 100}, {"read_timeout_ms", 200}};
+  document["dashboard_dir"] = "dashboard/dist";
+
+  const auto config = parse_config(document);
+  EXPECT_EQ(config.host, "0.0.0.0");
+  EXPECT_EQ(config.port, 9000);
+  EXPECT_EQ(config.routing.estimator, "length");
+  EXPECT_DOUBLE_EQ(config.routing.complexity_threshold, 0.6);
+  EXPECT_FALSE(config.routing.gpu_pressure_enabled);
+  EXPECT_DOUBLE_EQ(config.routing.max_vram_ratio, 0.8);
+  EXPECT_EQ(config.routing.max_temperature_c, 70U);
+  EXPECT_EQ(config.telemetry_mode, "mock");
+  EXPECT_EQ(config.telemetry_interval.count(), 250);
+  EXPECT_EQ(config.connect_timeout.count(), 100);
+  EXPECT_EQ(config.read_timeout.count(), 200);
+  EXPECT_EQ(config.dashboard_dir, "dashboard/dist");
+}
+
+struct InvalidCase {
+  const char* name;
+  const char* patch;  // JSON merged into the minimal document
+};
+
+std::ostream& operator<<(std::ostream& out, const InvalidCase& c) { return out << c.name; }
+
+class InvalidConfig : public ::testing::TestWithParam<InvalidCase> {};
+
+TEST_P(InvalidConfig, IsRejected) {
+  auto document = minimal();
+  document.merge_patch(json::parse(GetParam().patch));
+  EXPECT_THROW(parse_config(document), ConfigError) << GetParam().name;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Cases, InvalidConfig,
+    ::testing::Values(
+        InvalidCase{"no backends", R"({"backends":[]})"},
+        InvalidCase{"bad tier", R"({"backends":[{"name":"a","tier":"medium","url":"http://x"}]})"},
+        InvalidCase{"bad url", R"({"backends":[{"name":"a","tier":"light","url":"ftp://x"}]})"},
+        InvalidCase{"no name", R"({"backends":[{"tier":"light","url":"http://x"}]})"},
+        InvalidCase{"duplicate", R"({"backends":[{"name":"a","tier":"light","url":"http://x"},
+                                                 {"name":"a","tier":"heavy","url":"http://y"}]})"},
+        InvalidCase{"wrong type", R"({"listen":{"port":"eighty"}})"},
+        InvalidCase{"port range", R"({"listen":{"port":70000}})"},
+        InvalidCase{"threshold", R"({"routing":{"complexity_threshold":1.5}})"},
+        InvalidCase{"interval", R"({"telemetry":{"interval_ms":0}})"},
+        InvalidCase{"section type", R"({"routing":[]})"}),
+    [](const auto& info) {
+      std::string name = info.param.name;
+      for (auto& c : name) {
+        if (c == ' ') c = '_';
+      }
+      return name;
+    });
+
+TEST(Config, LoadReportsMissingFile) {
+  EXPECT_THROW(load_config("does-not-exist.json"), ConfigError);
+}
+
+}  // namespace
+}  // namespace ir
