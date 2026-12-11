@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "ir/complexity/estimator_factory.hpp"
 #include "ir/complexity/heuristic_estimator.hpp"
 #include "ir/complexity/length_estimator.hpp"
 #include "ir/config/config.hpp"
