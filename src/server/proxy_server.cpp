@@ -10,7 +10,6 @@
 #include "ir/metrics/exporters.hpp"
 #include "ir/server/api_paths.hpp"
 #include "net/background_listener.hpp"
-#include "net/stop_signal.hpp"
 #include "net/http_replies.hpp"
 
 namespace ir {
@@ -58,9 +57,11 @@ struct ProxyServer::Impl {
   std::shared_ptr<const BackendRegistry> registry;
 
   httplib::Server server;
-  net::StopSignal stop;
-  // Declared last: it is stopped (and signals `stop`) before the rest goes.
-  net::BackgroundListener listener{server, kThreads, [this](bool value) { stop.set(value); }};
+  // Declared last: it stops the server (raising its stop signal) before the
+  // members the handlers use go away.
+  net::BackgroundListener listener{server, kThreads};
+
+  [[nodiscard]] const net::StopSignal& stop() const noexcept { return listener.stop_signal(); }
 
   Impl(ServerOptions opts, std::shared_ptr<InferenceService> svc,
        std::shared_ptr<const MetricsSnapshotSource> source,
@@ -119,16 +120,12 @@ struct ProxyServer::Impl {
 
   void proxy(const httplib::Request& req, httplib::Response& res, ApiKind kind) {
     // Refuse new work while stopping: the stream body would never be sent.
-    if (stop.stopping()) return net::reply_error(res, 503, "router is shutting down", wire::kServerError);
-    auto body = net::parse_body(req, res);
-    if (body.is_discarded()) return;
-
-    std::shared_ptr<const PreparedRequest> prepared;
-    try {
-      prepared = std::make_shared<const PreparedRequest>(service->prepare(std::move(body), kind));
-    } catch (const std::invalid_argument& error) {
-      return net::reply_error(res, 400, error.what(), wire::kInvalidRequestError);
-    }
+    if (stop().stopping()) return net::reply_error(res, 503, "router is shutting down", wire::kServerError);
+    auto parsed = net::read_request(req, res, [this, kind](nlohmann::json&& body) {
+      return service->prepare(std::move(body), kind);
+    });
+    if (!parsed) return;
+    const auto prepared = std::make_shared<const PreparedRequest>(std::move(*parsed));
     set_route_headers(res, prepared->route);
 
     if (!prepared->stream) {
@@ -167,18 +164,18 @@ struct ProxyServer::Impl {
       failure = "internal error";
     }
     if (!failure.empty()) {
-      const auto frame = wire::sse_frame(wire::to_text(wire::error_body(failure, wire::kUpstreamError)));
-      sink.write(frame.data(), frame.size());
+      net::write_event(sink, wire::to_text(wire::error_body(failure, wire::kUpstreamError)));
     }
     sink.done();
   }
 
   bool stream_events(httplib::DataSink& sink) {
     try {
-      while (!stop.stopping()) {
-        const auto frame = wire::sse_frame(wire::to_text(to_json(metrics->snapshot())), "metrics");
-        if (!sink.write(frame.data(), frame.size())) return false;
-        stop.wait_for(options.event_interval);
+      while (!stop().stopping()) {
+        if (!net::write_event(sink, wire::to_text(to_json(metrics->snapshot())), "metrics")) {
+          return false;
+        }
+        stop().wait_for(options.event_interval);
       }
     } catch (...) {
       return false;  // never let an exception escape a content provider

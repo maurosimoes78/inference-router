@@ -1,6 +1,10 @@
 #pragma once
 
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
 
 #include <httplib.h>
 
@@ -14,6 +18,7 @@ using wire::kEventStreamType;
 using wire::kHealthPath;
 using wire::kInvalidRequestError;
 using wire::kJsonType;
+using wire::sse_frame;
 using wire::to_text;
 
 inline void reply_json(httplib::Response& response, const nlohmann::json& body, int status = 200) {
@@ -61,6 +66,28 @@ void register_openai_routes(httplib::Server& server, Handler complete) {
   server.Get(kHealthPath, [](const httplib::Request&, httplib::Response& res) {
     reply_json(res, {{"status", "ok"}});
   });
+}
+
+// Writes one server-sent event; false when the client has gone away.
+inline bool write_event(httplib::DataSink& sink, std::string_view data, std::string_view event = {}) {
+  const auto frame = sse_frame(data, event);
+  return sink.write(frame.data(), frame.size());
+}
+
+// Parses the body and hands it to `read`. Invalid JSON, or an
+// std::invalid_argument thrown by `read`, is answered with a 400 and an
+// empty result.
+template <typename Read>
+auto read_request(const httplib::Request& request, httplib::Response& response, Read read)
+    -> std::optional<std::invoke_result_t<Read, nlohmann::json&&>> {
+  auto body = parse_body(request, response);
+  if (body.is_discarded()) return std::nullopt;
+  try {
+    return read(std::move(body));
+  } catch (const std::invalid_argument& error) {
+    reply_error(response, 400, error.what(), kInvalidRequestError);
+    return std::nullopt;
+  }
 }
 
 // Headers and body of a server-sent event stream produced by `provider`.

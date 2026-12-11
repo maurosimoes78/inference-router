@@ -4,9 +4,8 @@
 
 namespace ir::net {
 
-BackgroundListener::BackgroundListener(httplib::Server& server, std::size_t threads,
-                                       StoppingHook on_stopping)
-    : server_(server), on_stopping_(std::move(on_stopping)) {
+BackgroundListener::BackgroundListener(httplib::Server& server, std::size_t threads)
+    : server_(server) {
   // Bounded queue: beyond it new connections are refused instead of waiting
   // behind long-lived streams forever.
   server_.new_task_queue = [threads] { return new httplib::ThreadPool(threads, kMaxQueuedRequests); };
@@ -17,7 +16,7 @@ BackgroundListener::~BackgroundListener() { stop(); }
 
 int BackgroundListener::start(const std::string& host, int port) {
   if (running()) return port_;
-  if (on_stopping_) on_stopping_(false);
+  stop_signal_.set(false);
   const int bound = port == 0 ? server_.bind_to_any_port(host)
                               : (server_.bind_to_port(host, port) ? port : -1);
   if (bound <= 0) {
@@ -32,7 +31,7 @@ int BackgroundListener::start(const std::string& host, int port) {
 
 void BackgroundListener::stop() {
   if (!running()) return;
-  if (on_stopping_) on_stopping_(true);
+  stop_signal_.set(true);
   server_.stop();
   thread_.join();
 }

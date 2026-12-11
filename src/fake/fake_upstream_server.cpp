@@ -13,7 +13,6 @@
 #include "ir/domain/epoch.hpp"
 #include "ir/upstream/openai_protocol.hpp"
 #include "net/background_listener.hpp"
-#include "net/stop_signal.hpp"
 #include "net/http_replies.hpp"
 
 namespace ir {
@@ -41,9 +40,11 @@ struct FakeUpstreamServer::Impl {
   Options options;
   httplib::Server server;
   std::atomic<unsigned long long> served{0};
-  net::StopSignal stop;
-  // Declared last: it is stopped before the members it signals go away.
-  net::BackgroundListener listener{server, kThreads, [this](bool value) { stop.set(value); }};
+  // Declared last: it stops the server (raising its stop signal) before the
+  // members the handlers use go away.
+  net::BackgroundListener listener{server, kThreads};
+
+  [[nodiscard]] const net::StopSignal& stop() const noexcept { return listener.stop_signal(); }
 
   explicit Impl(Options opts) : options(std::move(opts)) {
     if (!std::isfinite(options.tokens_per_second) || options.tokens_per_second < kMinTokensPerSecond) {
@@ -66,7 +67,7 @@ struct FakeUpstreamServer::Impl {
   // Sleeps for `span` unless the server stops first; returns false then.
   [[nodiscard]] bool pause(duration<double> span) const {
     const auto capped = std::min(span, duration<double>(kLongestPause));
-    return !stop.wait_for(std::chrono::duration_cast<std::chrono::microseconds>(capped));
+    return !stop().wait_for(std::chrono::duration_cast<std::chrono::microseconds>(capped));
   }
 
   [[nodiscard]] json choice(bool chat, const std::string& text, const char* finish,
@@ -97,14 +98,17 @@ struct FakeUpstreamServer::Impl {
   }
 
   void complete(const httplib::Request& req, httplib::Response& res, bool chat) {
-    const auto body = net::parse_body(req, res);
-    if (body.is_discarded()) return;
-    ChatRequest request;
-    try {
-      request = parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions);
-    } catch (const std::invalid_argument& error) {
-      return net::reply_error(res, 400, error.what(), wire::kInvalidRequestError);
-    }
+    struct Parsed {
+      ChatRequest request;
+      bool include_usage = false;
+    };
+    const auto parsed = net::read_request(req, res, [chat](nlohmann::json&& body) {
+      const auto options_it = body.find("stream_options");
+      return Parsed{parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions),
+                    options_it != body.end() && json_flag(*options_it, "include_usage")};
+    });
+    if (!parsed) return;
+    const ChatRequest& request = parsed->request;
     ++served;
     const int tokens =
         std::clamp(request.max_tokens.value_or(options.default_max_tokens), 1, kMaxTokens);
@@ -123,9 +127,7 @@ struct FakeUpstreamServer::Impl {
       return;
     }
 
-    const auto options_it = body.find("stream_options");
-    const bool include_usage =
-        options_it != body.end() && json_flag(*options_it, "include_usage");
+    const bool include_usage = parsed->include_usage;
     net::reply_event_stream(
         res, [this, chat, tokens, prompt, include_usage](std::size_t, httplib::DataSink& sink) {
           // Runs outside httplib's exception handling: nothing may escape.
@@ -139,10 +141,7 @@ struct FakeUpstreamServer::Impl {
 
   bool stream_tokens(httplib::DataSink& sink, bool chat, int tokens, int prompt,
                      bool include_usage) const {
-    const auto send = [&sink](std::string_view data) {
-      const auto frame = wire::sse_frame(data);
-      return sink.write(frame.data(), frame.size());
-    };
+    const auto send = [&sink](std::string_view data) { return net::write_event(sink, data); };
     if (!pause(options.first_token_delay)) return false;
     for (int i = 0; i < tokens; ++i) {
       if (i > 0 && !pause(token_period())) return false;
