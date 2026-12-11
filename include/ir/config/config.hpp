@@ -1,0 +1,52 @@
+#pragma once
+
+#include <chrono>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json_fwd.hpp>
+
+#include "ir/domain/backend.hpp"
+#include "ir/routing/backend_registry.hpp"
+#include "ir/routing/routing_policy.hpp"
+
+namespace ir {
+
+class ConfigError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+struct RoutingConfig {
+  std::string estimator = "heuristic";
+  double complexity_threshold = 0.45;
+  bool gpu_pressure_enabled = true;
+  double max_vram_ratio = 0.92;
+  unsigned max_temperature_c = 85;
+};
+
+struct Config {
+  std::string host = "127.0.0.1";
+  int port = 8080;
+  std::vector<Backend> backends;
+  RoutingConfig routing;
+  std::string telemetry_mode = "auto";
+  std::chrono::milliseconds telemetry_interval{1000};
+  std::chrono::milliseconds connect_timeout{2000};
+  std::chrono::milliseconds read_timeout{120000};
+  std::string dashboard_dir;
+};
+
+// Validates and converts the JSON configuration. Throws ConfigError with the
+// offending field on any problem.
+Config parse_config(const nlohmann::json& document);
+Config load_config(const std::string& path);
+
+// Factory: the routing chain described by the configuration, in the order
+// pinned model -> GPU pressure -> complexity threshold -> fallback.
+std::unique_ptr<RoutingPolicy> build_policy_chain(const RoutingConfig& routing,
+                                                  std::shared_ptr<const BackendRegistry> registry);
+
+}  // namespace ir
