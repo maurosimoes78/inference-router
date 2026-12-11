@@ -21,7 +21,7 @@ class ConfigError : public std::runtime_error {
 
 struct RoutingConfig {
   std::string estimator = "heuristic";
-  double complexity_threshold = 0.45;
+  double complexity_threshold = 0.30;
   bool gpu_pressure_enabled = true;
   double max_vram_ratio = 0.92;
   unsigned max_temperature_c = 85;

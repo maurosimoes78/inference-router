@@ -2,6 +2,7 @@
 
 #include "ir/complexity/heuristic_estimator.hpp"
 #include "ir/complexity/length_estimator.hpp"
+#include "ir/config/config.hpp"
 #include "test_support.hpp"
 
 namespace ir {
@@ -50,6 +51,22 @@ TEST(HeuristicEstimator, StaysWithinUnitInterval) {
   auto request = user_prompt(std::string(10000, 'x') + " explain prove derive ```");
   request.max_tokens = 100000;
   EXPECT_DOUBLE_EQ(estimator.estimate(request), 1.0);
+}
+
+TEST(HeuristicEstimator, DefaultThresholdSeparatesTypicalPrompts) {
+  const HeuristicEstimator estimator;
+  const double threshold = RoutingConfig{}.complexity_threshold;
+  for (const char* simple : {"Hi!", "What is the capital of France?",
+                             "Translate 'good morning' to Spanish.", "Give me a synonym for happy."}) {
+    EXPECT_LT(estimator.estimate(user_prompt(simple)), threshold) << simple;
+  }
+  for (const char* complex :
+       {"Explain step by step why quicksort is fast on average and compare it with mergesort.",
+        "Design a rate limiter for an API gateway and explain the failure modes.",
+        "Derive the gradient of the softmax cross-entropy loss and prove it equals p - y.",
+        "Fix this:\n```cpp\nint f(int* a, int n) { int s = 0; for (int i = 0; i < n; ++i) s += a[i]; return s; }\n```"}) {
+    EXPECT_GE(estimator.estimate(user_prompt(complex)), threshold) << complex;
+  }
 }
 
 TEST(LengthEstimator, SaturatesAtConfiguredLength) {

@@ -80,8 +80,8 @@ TEST(PolicyChain, UnknownOrAutoModelIsNotPinned) {
 TEST(PolicyChain, ComplexityThresholdSplitsTiers) {
   const auto chain = build_policy_chain(RoutingConfig{}, two_tiers());
   const auto request = user_prompt("x");
-  EXPECT_EQ(chain->route({request, 0.44, std::nullopt}).tier, Tier::Light);
-  EXPECT_EQ(chain->route({request, 0.45, std::nullopt}).tier, Tier::Heavy);
+  EXPECT_EQ(chain->route({request, 0.29, std::nullopt}).tier, Tier::Light);
+  EXPECT_EQ(chain->route({request, 0.30, std::nullopt}).tier, Tier::Heavy);
 }
 
 TEST(PolicyChain, GpuPressureForcesLightTier) {

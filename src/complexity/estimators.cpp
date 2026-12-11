@@ -66,8 +66,8 @@ double HeuristicEstimator::estimate(const ChatRequest& request) const {
   std::size_t hits = 0;
   for (const auto& keyword : keywords_) hits += count_occurrences(text, keyword);
 
-  const double length = saturate(static_cast<double>(text.size()), 3000.0);
-  const double reasoning = saturate(static_cast<double>(hits), 3.0);
+  const double length = saturate(static_cast<double>(text.size()), 2000.0);
+  const double reasoning = saturate(static_cast<double>(hits), 2.0);
   const double code = looks_like_code(text) ? 1.0 : 0.0;
   const double depth =
       saturate(static_cast<double>(request.messages.empty() ? 0 : request.messages.size() - 1), 8.0);

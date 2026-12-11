@@ -12,11 +12,11 @@ namespace ir {
 class HeuristicEstimator final : public ComplexityEstimator {
  public:
   struct Weights {
-    double length = 0.30;
-    double reasoning = 0.30;
-    double code = 0.20;
-    double depth = 0.10;
-    double output = 0.10;
+    double length = 0.20;
+    double reasoning = 0.35;
+    double code = 0.30;
+    double depth = 0.075;
+    double output = 0.075;
   };
 
   HeuristicEstimator();
