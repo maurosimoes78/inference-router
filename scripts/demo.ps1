@@ -8,7 +8,12 @@ param(
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $BuildDir "apps"
+# Multi-config generators (Visual Studio) put binaries under apps\<Config>.
+$bin = @("apps\Release", "apps\RelWithDebInfo", "apps\Debug", "apps") |
+  ForEach-Object { Join-Path $BuildDir $_ } |
+  Where-Object { Test-Path (Join-Path $_ "inference-router.exe") } |
+  Select-Object -First 1
+if (-not $bin) { throw "inference-router.exe not found under $BuildDir\apps; build the project first" }
 $dashboard = Join-Path $root "dashboard\dist"
 
 $processes = @(
