@@ -290,7 +290,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 120 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 121 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
