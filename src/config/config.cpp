@@ -1,6 +1,7 @@
 #include "ir/config/config.hpp"
 
 #include <fstream>
+#include <string_view>
 #include <limits>
 #include <regex>
 #include <set>
@@ -17,8 +18,8 @@ namespace {
 using nlohmann::json;
 
 // "section.key", or just "key" at the top level.
-std::string field(const std::string& where, const char* key) {
-  return where.empty() ? std::string(key) : where + "." + key;
+std::string field(std::string_view where, const char* key) {
+  return where.empty() ? std::string(key) : std::string(where) + "." + key;
 }
 
 template <typename T>
@@ -47,7 +48,9 @@ long long read_integer(const json& object, const char* key, long long fallback, 
   return number;
 }
 
-const json& section(const json& document, const char* key, const std::string& where = "") {
+// `where` is a view, not a reference to std::string: binding the result of a
+// function that takes a reference to a temporary trips GCC's dangling check.
+const json& section(const json& document, const char* key, std::string_view where = {}) {
   static const json empty = json::object();
   if (!document.contains(key)) return empty;
   if (!document[key].is_object()) throw ConfigError(field(where, key) + " must be an object");
