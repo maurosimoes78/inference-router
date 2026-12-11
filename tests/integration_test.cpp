@@ -10,6 +10,7 @@
 #include "ir/fake/fake_upstream_server.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
 #include "ir/server/proxy_server.hpp"
+#include "ir/upstream/httplib_upstream.hpp"
 #include "test_support.hpp"
 
 namespace ir {
@@ -62,6 +63,10 @@ class RouterEndToEnd : public ::testing::Test {
     return test::chat_body(text, stream, max_tokens, model).dump();
   }
 
+  httplib::Result post(const std::string& body, const char* path = "/v1/chat/completions") {
+    return client->Post(path, body, "application/json");
+  }
+
   FakeUpstreamServer light{fake("light-model")};
   FakeUpstreamServer heavy{fake("heavy-model")};
   std::shared_ptr<const BackendRegistry> registry;
@@ -71,7 +76,7 @@ class RouterEndToEnd : public ::testing::Test {
 };
 
 TEST_F(RouterEndToEnd, SimplePromptGoesToLightBackend) {
-  const auto res = client->Post("/v1/chat/completions", chat("Hi!"), "application/json");
+  const auto res = post(chat("Hi!"));
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 200);
   EXPECT_EQ(res->get_header_value("X-Router-Backend"), "light");
@@ -87,7 +92,7 @@ TEST_F(RouterEndToEnd, ComplexPromptGoesToHeavyBackend) {
   const auto prompt =
       "Explain step by step why this algorithm is slow, analyze its complexity and refactor it:\n"
       "```cpp\nfor (int i = 0; i < n; ++i) { for (int j = 0; j < n; ++j) { f(i, j); } }\n```";
-  const auto res = client->Post("/v1/chat/completions", chat(prompt), "application/json");
+  const auto res = post(chat(prompt));
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 200);
   EXPECT_EQ(res->get_header_value("X-Router-Backend"), "heavy");
@@ -95,7 +100,7 @@ TEST_F(RouterEndToEnd, ComplexPromptGoesToHeavyBackend) {
 }
 
 TEST_F(RouterEndToEnd, StreamsServerSentEventsAndMeasuresThem) {
-  const auto res = client->Post("/v1/chat/completions", chat("Hi!", true, 12), "application/json");
+  const auto res = post(chat("Hi!", true, 12));
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 200);
   EXPECT_NE(res->get_header_value("Content-Type").find("text/event-stream"), std::string::npos);
@@ -105,7 +110,7 @@ TEST_F(RouterEndToEnd, StreamsServerSentEventsAndMeasuresThem) {
   ASSERT_EQ(snapshot.recent_requests.size(), 1U);
   const auto& point = snapshot.recent_requests[0];
   EXPECT_TRUE(point.streamed);
-  EXPECT_EQ(point.completion_tokens, 12U);  // exact usage requested from the upstream
+  EXPECT_EQ(point.completion_tokens, 12U);  // the fake sends one token per delta
   EXPECT_GT(point.tokens_per_second, 0.0);
   EXPECT_GT(point.time_to_first_token_ms, 0.0);
   EXPECT_LE(point.time_to_first_token_ms, point.latency_ms);
@@ -113,21 +118,21 @@ TEST_F(RouterEndToEnd, StreamsServerSentEventsAndMeasuresThem) {
 
 TEST_F(RouterEndToEnd, LegacyCompletionsEndpoint) {
   const auto res =
-      client->Post("/v1/completions", R"({"prompt":"Once upon a time","max_tokens":4})", "application/json");
+      post(R"({"prompt":"Once upon a time","max_tokens":4})", "/v1/completions");
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 200);
   EXPECT_EQ(json::parse(res->body)["object"], "text_completion");
 }
 
 TEST_F(RouterEndToEnd, PinnedModelBypassesHeuristic) {
-  const auto res = client->Post("/v1/chat/completions", chat("Hi!", false, 4, "heavy"), "application/json");
+  const auto res = post(chat("Hi!", false, 4, "heavy"));
   ASSERT_TRUE(res);
   EXPECT_EQ(res->get_header_value("X-Router-Backend"), "heavy");
   EXPECT_EQ(res->get_header_value("X-Router-Reason"), "pinned");
 }
 
 TEST_F(RouterEndToEnd, UnreachableBackendIsBadGateway) {
-  const auto res = client->Post("/v1/chat/completions", chat("Hi!", false, 4, "dead"), "application/json");
+  const auto res = post(chat("Hi!", false, 4, "dead"));
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 502);
   EXPECT_EQ(json::parse(res->body)["error"]["type"], "upstream_error");
@@ -135,21 +140,20 @@ TEST_F(RouterEndToEnd, UnreachableBackendIsBadGateway) {
 }
 
 TEST_F(RouterEndToEnd, UnreachableBackendInStreamEmitsErrorEvent) {
-  const auto res = client->Post("/v1/chat/completions", chat("Hi!", true, 4, "dead"), "application/json");
+  const auto res = post(chat("Hi!", true, 4, "dead"));
   ASSERT_TRUE(res);
+  EXPECT_EQ(res->status, 200);  // headers precede the upstream call; the failure is an event
   EXPECT_NE(res->body.find("upstream_error"), std::string::npos);
 }
 
 TEST_F(RouterEndToEnd, InvalidJsonIsBadRequest) {
-  const auto res = client->Post("/v1/chat/completions", "{not json", "application/json");
+  const auto res = post("{not json");
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 400);
-  const auto wrong_type = client->Post(
-      "/v1/chat/completions", R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})",
-      "application/json");
+  const auto wrong_type = post(R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})");
   ASSERT_TRUE(wrong_type);
   EXPECT_EQ(wrong_type->status, 400);
-  const auto missing = client->Post("/v1/chat/completions", "{}", "application/json");
+  const auto missing = post("{}");
   ASSERT_TRUE(missing);
   EXPECT_EQ(missing->status, 400);
 }
@@ -171,7 +175,7 @@ TEST_F(RouterEndToEnd, ExposesModelsHealthAndBackends) {
 }
 
 TEST_F(RouterEndToEnd, ExposesPrometheusAndJsonMetrics) {
-  ASSERT_TRUE(client->Post("/v1/chat/completions", chat("Hi!"), "application/json"));
+  ASSERT_TRUE(post(chat("Hi!")));
 
   const auto prometheus = client->Get("/metrics");
   ASSERT_TRUE(prometheus);

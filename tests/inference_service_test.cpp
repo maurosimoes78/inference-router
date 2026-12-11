@@ -135,6 +135,15 @@ TEST_F(InferenceServiceTest, DoesNotRelayFailedStreamBody) {
   EXPECT_EQ(metrics->snapshot().errors_total, 1U);
 }
 
+TEST_F(InferenceServiceTest, LeavesFirstTokenTimeEmptyWithoutOutput) {
+  upstream->chunks = {"data: [DONE]\n\n"};
+  (void)service->execute_stream(service->prepare(chat("hi", true), ApiKind::ChatCompletions),
+                                [](std::string_view) { return true; });
+  const auto snapshot = metrics->snapshot();
+  EXPECT_DOUBLE_EQ(snapshot.recent_requests.at(0).time_to_first_token_ms, 0.0);
+  EXPECT_DOUBLE_EQ(snapshot.time_to_first_token_p50_ms, 0.0);
+}
+
 TEST_F(InferenceServiceTest, RecordsUnreachableBackendAsError) {
   upstream->response = {0, "connection refused", "text/plain"};
   const auto response = service->execute(service->prepare(chat("hi"), ApiKind::ChatCompletions));

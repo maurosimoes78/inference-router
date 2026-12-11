@@ -27,6 +27,12 @@ TEST(Config, AppliesDefaults) {
   EXPECT_EQ(config.backends[1].tier, Tier::Heavy);
 }
 
+TEST(Config, DropsTrailingSlashFromBackendUrl) {
+  auto document = minimal();
+  document["backends"][0]["url"] = "http://127.0.0.1:9001/";
+  EXPECT_EQ(parse_config(document).backends[0].base_url, "http://127.0.0.1:9001");
+}
+
 TEST(Config, ReadsEverySection) {
   auto document = minimal();
   document["listen"] = {{"host", "0.0.0.0"}, {"port", 9000}};
@@ -74,6 +80,8 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidCase{"bad tier", R"({"backends":[{"name":"a","tier":"medium","url":"http://x"}]})"},
         InvalidCase{"bad url", R"({"backends":[{"name":"a","tier":"light","url":"ftp://x"}]})"},
         InvalidCase{"https url", R"({"backends":[{"name":"a","tier":"light","url":"https://x"}]})"},
+        InvalidCase{"url path", R"({"backends":[{"name":"a","tier":"light","url":"http://x:8000/v1"}]})"},
+        InvalidCase{"url empty host", R"({"backends":[{"name":"a","tier":"light","url":"http://"}]})"},
         InvalidCase{"estimator", R"({"routing":{"estimator":"oracle"}})"},
         InvalidCase{"vram ratio", R"({"routing":{"gpu_pressure":{"max_vram_ratio":1.5}}})"},
         InvalidCase{"temperature", R"({"routing":{"gpu_pressure":{"max_temperature_c":-1}}})"},

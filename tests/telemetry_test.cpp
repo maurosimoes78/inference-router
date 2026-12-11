@@ -10,6 +10,7 @@
 #include "ir/metrics/metrics_hub.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
 #include "ir/telemetry/nvml_telemetry.hpp"
+#include "ir/telemetry/simulated_telemetry.hpp"
 #include "ir/telemetry/telemetry_factory.hpp"
 #include "ir/telemetry/telemetry_sampler.hpp"
 
