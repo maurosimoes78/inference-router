@@ -88,7 +88,8 @@ flowchart LR
 3. The body is forwarded with only `model` rewritten to the backend's model id. Streamed responses
    are relayed as they arrive while a `TokenMeter` parses the SSE frames to time the first and last
    token and count them. An upstream error (non-2xx, unreachable or a stream cut short) on a streamed
-   request becomes a final SSE `error` event, since the 200 headers are already on the wire.
+   request becomes a final SSE data frame carrying an OpenAI error object, since the 200
+   headers are already on the wire.
 4. A `RequestRecord` is published to the `MetricsHub`, which fans it out to the observers
    (`RollingMetrics` for the API and dashboard, `LogObserver` for the console).
 
@@ -288,7 +289,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 118 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 119 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
