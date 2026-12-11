@@ -9,10 +9,6 @@
 
 namespace ir {
 
-// Status recorded when the downstream client went away mid-stream (the
-// convention nginx uses), so it is neither a success nor a backend failure.
-inline constexpr int kClientClosedRequest = 499;
-
 struct UpstreamResponse {
   int status = 0;
   std::string body;

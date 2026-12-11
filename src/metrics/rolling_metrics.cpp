@@ -43,13 +43,13 @@ void RollingMetrics::on_request(const RequestRecord& record) {
   const std::lock_guard lock(mutex_);
   ++requests_;
   tokens_ += record.completion_tokens;
-  if (!record.ok()) ++errors_;
+  if (record.failed()) ++errors_;
 
   auto& backend = backends_[record.backend];
   backend.name = record.backend;
   backend.tier = record.tier;
   ++backend.requests;
-  if (!record.ok()) ++backend.errors;
+  if (record.failed()) ++backend.errors;
   backend.completion_tokens += record.completion_tokens;
   backend.latency_ms_sum += record.latency_ms;
 

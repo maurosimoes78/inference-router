@@ -24,6 +24,8 @@ struct RequestRecord {
   double tokens_per_second = 0.0;
 
   [[nodiscard]] bool ok() const noexcept { return is_success_status(status); }
+  [[nodiscard]] bool client_aborted() const noexcept { return status == kClientClosedRequest; }
+  [[nodiscard]] bool failed() const noexcept { return !ok() && !client_aborted(); }
 };
 
 }  // namespace ir
