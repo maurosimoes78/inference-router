@@ -2,7 +2,7 @@
 
 #include "ir/upstream/httplib_upstream.hpp"
 
-#include "net/wire_format.hpp"
+#include "wire/wire_format.hpp"
 
 namespace ir {
 namespace {
@@ -16,7 +16,7 @@ httplib::Client make_client(const Backend& backend, const HttplibUpstream::Timeo
 }
 
 UpstreamResponse unreachable(const httplib::Result& result) {
-  return UpstreamResponse{0, httplib::to_string(result.error()), net::kTextType};
+  return UpstreamResponse{0, httplib::to_string(result.error()), wire::kTextType};
 }
 
 }  // namespace
@@ -28,10 +28,10 @@ HttplibUpstream::HttplibUpstream(Timeouts timeouts) : timeouts_(timeouts) {}
 UpstreamResponse HttplibUpstream::post(const Backend& backend, const std::string& path,
                                        const std::string& body) {
   auto client = make_client(backend, timeouts_);
-  const auto result = client.Post(path, body, net::kJsonType);
+  const auto result = client.Post(path, body, wire::kJsonType);
   if (!result) return unreachable(result);
   return UpstreamResponse{result->status, result->body,
-                          result->get_header_value(net::kContentTypeHeader)};
+                          result->get_header_value(wire::kContentTypeHeader)};
 }
 
 UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std::string& path,
@@ -42,13 +42,13 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
   request.method = "POST";
   request.path = path;
   request.body = body;
-  request.set_header(net::kContentTypeHeader, net::kJsonType);
-  request.set_header("Accept", net::kEventStreamType);
+  request.set_header(wire::kContentTypeHeader, wire::kJsonType);
+  request.set_header("Accept", wire::kEventStreamType);
 
   UpstreamResponse response;
   request.response_handler = [&response](const httplib::Response& head) {
     response.status = head.status;
-    response.content_type = head.get_header_value(net::kContentTypeHeader);
+    response.content_type = head.get_header_value(wire::kContentTypeHeader);
     return true;
   };
   request.content_receiver = [&response, &sink](const char* data, std::size_t length,
@@ -62,7 +62,7 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
   const auto result = client.send(request);
   // A read error after the headers is a truncated stream, not a success.
   if (!result && result.error() == httplib::Error::Canceled) {
-    return UpstreamResponse{kClientClosedRequest, "client closed request", net::kTextType};
+    return UpstreamResponse{kClientClosedRequest, "client closed request", wire::kTextType};
   }
   if (!result) return unreachable(result);
   return response;

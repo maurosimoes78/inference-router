@@ -5,9 +5,16 @@
 #include <httplib.h>
 
 #include "ir/upstream/openai_protocol.hpp"
-#include "net/wire_format.hpp"
+#include "wire/wire_format.hpp"
 
 namespace ir::net {
+
+using wire::error_body;
+using wire::kEventStreamType;
+using wire::kHealthPath;
+using wire::kInvalidRequestError;
+using wire::kJsonType;
+using wire::to_text;
 
 inline void reply_json(httplib::Response& response, const nlohmann::json& body, int status = 200) {
   response.status = status;

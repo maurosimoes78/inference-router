@@ -1,11 +1,15 @@
 #pragma once
 
+// Wire formats shared by the outgoing HTTP client and the servers: content
+// types, OpenAI error objects and server-sent event frames. A leaf: it
+// depends on nothing in the project.
+
 #include <string>
 #include <string_view>
 
 #include <nlohmann/json.hpp>
 
-namespace ir::net {
+namespace ir::wire {
 
 inline constexpr const char* kJsonType = "application/json";
 inline constexpr const char* kEventStreamType = "text/event-stream";
@@ -37,4 +41,4 @@ inline nlohmann::json error_body(const std::string& message, const char* type) {
   return {{"error", {{"message", message}, {"type", type}}}};
 }
 
-}  // namespace ir::net
+}  // namespace ir::wire

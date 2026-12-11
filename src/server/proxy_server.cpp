@@ -1,9 +1,6 @@
 #include "ir/server/proxy_server.hpp"
 
-#include <atomic>
-#include <condition_variable>
 #include <cstdio>
-#include <mutex>
 #include <stdexcept>
 
 #include <httplib.h>
@@ -13,6 +10,7 @@
 #include "ir/metrics/exporters.hpp"
 #include "ir/server/api_paths.hpp"
 #include "net/background_listener.hpp"
+#include "net/stop_signal.hpp"
 #include "net/http_replies.hpp"
 
 namespace ir {
@@ -60,11 +58,9 @@ struct ProxyServer::Impl {
   std::shared_ptr<const BackendRegistry> registry;
 
   httplib::Server server;
-  std::atomic<bool> stopping{false};
-  std::mutex mutex;
-  std::condition_variable wake;
-  // Declared last: it is stopped (and calls set_stopping) before the rest goes.
-  net::BackgroundListener listener{server, kThreads, [this](bool value) { set_stopping(value); }};
+  net::StopSignal stop;
+  // Declared last: it is stopped (and signals `stop`) before the rest goes.
+  net::BackgroundListener listener{server, kThreads, [this](bool value) { stop.set(value); }};
 
   Impl(ServerOptions opts, std::shared_ptr<InferenceService> svc,
        std::shared_ptr<const MetricsSnapshotSource> source,
@@ -113,7 +109,7 @@ struct ProxyServer::Impl {
             message = e.what();
           } catch (...) {
           }
-          net::reply_error(res, 500, message, net::kServerError);
+          net::reply_error(res, 500, message, wire::kServerError);
         });
 
     if (!options.dashboard_dir.empty() && !server.set_mount_point("/", options.dashboard_dir)) {
@@ -123,7 +119,7 @@ struct ProxyServer::Impl {
 
   void proxy(const httplib::Request& req, httplib::Response& res, ApiKind kind) {
     // Refuse new work while stopping: the stream body would never be sent.
-    if (stopping.load()) return net::reply_error(res, 503, "router is shutting down", net::kServerError);
+    if (stop.stopping()) return net::reply_error(res, 503, "router is shutting down", wire::kServerError);
     auto body = net::parse_body(req, res);
     if (body.is_discarded()) return;
 
@@ -131,7 +127,7 @@ struct ProxyServer::Impl {
     try {
       prepared = std::make_shared<const PreparedRequest>(service->prepare(std::move(body), kind));
     } catch (const std::invalid_argument& error) {
-      return net::reply_error(res, 400, error.what(), net::kInvalidRequestError);
+      return net::reply_error(res, 400, error.what(), wire::kInvalidRequestError);
     }
     set_route_headers(res, prepared->route);
 
@@ -139,11 +135,11 @@ struct ProxyServer::Impl {
       const auto upstream = service->execute(*prepared);
       if (upstream.status == 0) {
         return net::reply_error(res, 502, upstream_failure(prepared->route.backend, upstream),
-                                net::kUpstreamError);
+                                wire::kUpstreamError);
       }
       res.status = upstream.status;
       res.set_content(upstream.body,
-                      upstream.content_type.empty() ? net::kJsonType : upstream.content_type);
+                      upstream.content_type.empty() ? wire::kJsonType : upstream.content_type);
       return;
     }
 
@@ -171,27 +167,18 @@ struct ProxyServer::Impl {
       failure = "internal error";
     }
     if (!failure.empty()) {
-      const auto frame = net::sse_frame(net::to_text(net::error_body(failure, net::kUpstreamError)));
+      const auto frame = wire::sse_frame(wire::to_text(wire::error_body(failure, wire::kUpstreamError)));
       sink.write(frame.data(), frame.size());
     }
     sink.done();
   }
 
-  void set_stopping(bool value) {
-    {
-      const std::lock_guard lock(mutex);
-      stopping = value;
-    }
-    wake.notify_all();
-  }
-
   bool stream_events(httplib::DataSink& sink) {
     try {
-      while (!stopping.load()) {
-        const auto frame = net::sse_frame(net::to_text(to_json(metrics->snapshot())), "metrics");
+      while (!stop.stopping()) {
+        const auto frame = wire::sse_frame(wire::to_text(to_json(metrics->snapshot())), "metrics");
         if (!sink.write(frame.data(), frame.size())) return false;
-        std::unique_lock lock(mutex);
-        wake.wait_for(lock, options.event_interval, [this] { return stopping.load(); });
+        stop.wait_for(options.event_interval);
       }
     } catch (...) {
       return false;  // never let an exception escape a content provider
