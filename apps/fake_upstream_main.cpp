@@ -1,6 +1,7 @@
 // Fake OpenAI-compatible server for demos: no model, no GPU required.
 #include <chrono>
 #include <iostream>
+#include <string>
 
 #include "cli_main.hpp"
 #include "shutdown_signal.hpp"
@@ -10,13 +11,17 @@ namespace {
 
 constexpr int kDefaultPort = 9001;
 
-const char* kUsage = R"(usage: fake-upstream [options]
-  --host <address>   listen address (default 127.0.0.1)
-  --port <port>      listen port (default 9001)
-  --model <id>       model id reported to clients
-  --tps <n>          generated tokens per second (default 60)
-  --ttft-ms <n>      delay before the first token (default 50)
-)";
+std::string usage() {
+  const ir::FakeUpstreamServer::Options defaults;
+  return "usage: fake-upstream [options]\n"
+         "  --host <address>   listen address (default " + defaults.host + ")\n"
+         "  --port <port>      listen port (default " + std::to_string(kDefaultPort) + ")\n"
+         "  --model <id>       model id reported to clients (default " + defaults.model + ")\n"
+         "  --tps <n>          generated tokens per second (default " +
+         std::to_string(static_cast<int>(defaults.tokens_per_second)) + ")\n"
+         "  --ttft-ms <n>      delay before the first token (default " +
+         std::to_string(defaults.first_token_delay.count()) + ")\n";
+}
 
 int run(const CliArgs& args) {
   ir::FakeUpstreamServer::Options options;
@@ -40,4 +45,4 @@ int run(const CliArgs& args) {
 
 }  // namespace
 
-int main(int argc, char** argv) { return run_cli(argc, argv, kUsage, run); }
+int main(int argc, char** argv) { return run_cli(argc, argv, usage(), run); }

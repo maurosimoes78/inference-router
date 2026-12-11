@@ -16,6 +16,7 @@
 #include "ir/upstream/httplib_upstream.hpp"
 #include "ir/config/config.hpp"
 #include "ir/server/api_paths.hpp"
+#include "ir/server/server_defaults.hpp"
 #include "ir/upstream/openai_protocol.hpp"
 
 namespace {
@@ -25,10 +26,14 @@ using nlohmann::json;
 constexpr int kMaxConcurrency = 256;
 constexpr std::string_view kErrorKey = R"("error":)";
 
+std::string default_router_url() {
+  return "http://" + std::string(ir::kDefaultListenHost) + ":" + std::to_string(ir::kDefaultListenPort);
+}
+
 const std::string kChatPath(ir::upstream_path(ir::ApiKind::ChatCompletions));
 
 const char* kUsage = R"(usage: ir-loadgen [options]
-  --url <url>          router base URL (default http://127.0.0.1:8080)
+  --url <url>          router base URL (default: the router's default address)
   --requests <n>       total requests (default 40)
   --concurrency <n>    parallel clients (default 4)
   --stream-ratio <r>   fraction of streamed requests, 0..1 (default 0.5)
@@ -68,7 +73,7 @@ json make_body(std::mt19937& rng, bool stream) {
 int run(const CliArgs& args) {
   // Validated here, with a message, rather than failing inside a worker thread.
   const ir::Backend router{"router", ir::Tier::Light,
-                           ir::normalize_base_url(args.get("url", "http://127.0.0.1:8080"), "--url"),
+                           ir::normalize_base_url(args.get("url", default_router_url()), "--url"),
                            ""};
   const int total = args.get_int("requests", 40);
   const int concurrency = args.get_int("concurrency", 4);
