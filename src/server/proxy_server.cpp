@@ -39,7 +39,6 @@ void set_route_headers(httplib::Response& response, const RoutedRequest& route) 
 std::string upstream_failure(const Backend& backend, const UpstreamResponse& upstream) {
   if (upstream.status == 0) return "backend '" + backend.name + "' unreachable: " + upstream.body;
   if (upstream.status == kClientClosedRequest) return "the client closed the request";
-  if (upstream.status == kRouterStopping) return upstream.body;
   return "backend '" + backend.name + "' answered " + std::to_string(upstream.status) + ": " +
          upstream.body;
 }
@@ -200,6 +199,8 @@ struct ProxyServer::Impl {
           service->execute_stream(prepared, on_chunk, [this] { return stop().stopping(); });
       if (upstream.ok()) {
         flush(pending.size());  // a final event without its blank line
+      } else if (upstream.status == kRouterStopping && stop().stopping()) {
+        failure = upstream.body;  // cut by our own shutdown, not by the backend
       } else {
         failure = upstream_failure(prepared.route.backend, upstream);
       }
