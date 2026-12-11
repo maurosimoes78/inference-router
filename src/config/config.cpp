@@ -9,7 +9,6 @@
 #include <nlohmann/json.hpp>
 
 #include "ir/complexity/estimator_factory.hpp"
-#include "ir/routing/policies.hpp"
 #include "ir/telemetry/telemetry_factory.hpp"
 
 namespace ir {
@@ -176,19 +175,6 @@ void override_setting(json& document, const char* section, const char* key, json
   if (target.is_null()) target = json::object();
   if (!target.is_object()) throw ConfigError(std::string(section) + " must be an object");
   target[key] = std::move(value);
-}
-
-std::unique_ptr<RoutingPolicy> build_policy_chain(const RoutingConfig& routing,
-                                                  std::shared_ptr<const BackendRegistry> registry) {
-  PolicyChainBuilder builder;
-  builder.then(std::make_unique<PinnedModelPolicy>(std::move(registry)));
-  if (routing.gpu_pressure_enabled) {
-    builder.then(
-        std::make_unique<GpuPressurePolicy>(routing.max_vram_ratio, routing.max_temperature_c));
-  }
-  builder.then(std::make_unique<ComplexityThresholdPolicy>(routing.complexity_threshold));
-  builder.then(std::make_unique<FallbackPolicy>(Tier::Light));
-  return builder.build();
 }
 
 }  // namespace ir

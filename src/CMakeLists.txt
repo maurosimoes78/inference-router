@@ -5,6 +5,7 @@ add_library(ir_core
   routing/backend_registry.cpp
   routing/policies.cpp
   routing/router.cpp
+  routing/policy_chain_factory.cpp
   metrics/metrics_hub.cpp
   metrics/rolling_metrics.cpp
   metrics/log_observer.cpp

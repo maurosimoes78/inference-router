@@ -1,6 +1,6 @@
 // Composition root: picks the configured strategies, adapters and observers
 // and wires them together; the routing chain itself comes from the
-// configuration factory (build_policy_chain).
+// routing factory (build_policy_chain).
 #include <chrono>
 #include <iostream>
 

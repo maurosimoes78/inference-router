@@ -8,10 +8,8 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-#include "ir/complexity/heuristic_estimator.hpp"
 #include "ir/domain/backend.hpp"
-#include "ir/routing/backend_registry.hpp"
-#include "ir/routing/routing_policy.hpp"
+#include "ir/routing/policy_chain_factory.hpp"
 #include "ir/upstream/upstream_client.hpp"
 
 namespace ir {
@@ -19,14 +17,6 @@ namespace ir {
 class ConfigError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
-};
-
-struct RoutingConfig {
-  std::string estimator = std::string(HeuristicEstimator::kName);
-  double complexity_threshold = 0.30;
-  bool gpu_pressure_enabled = true;
-  double max_vram_ratio = 0.92;
-  unsigned max_temperature_c = 85;
 };
 
 struct Config {
@@ -58,10 +48,5 @@ nlohmann::json load_config_document(const std::string& path);
 // the section exists but is not an object.
 void override_setting(nlohmann::json& document, const char* section, const char* key,
                       nlohmann::json value);
-
-// Factory: the routing chain described by the configuration, in the order
-// pinned model -> GPU pressure -> complexity threshold -> fallback.
-std::unique_ptr<RoutingPolicy> build_policy_chain(const RoutingConfig& routing,
-                                                  std::shared_ptr<const BackendRegistry> registry);
 
 }  // namespace ir
