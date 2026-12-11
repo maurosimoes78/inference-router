@@ -107,6 +107,16 @@ TEST(TokenMeter, RecordsTimeOfFirstContent) {
   EXPECT_EQ(*meter.first_token_at(), t0 + std::chrono::seconds(1));
 }
 
+TEST(ParseRequest, NullOptionalFieldsMeanNotSet) {
+  const auto request = parse_request(
+      json::parse(R"({"stream":null,"messages":[{"role":null,"content":"x"}]})"),
+      ApiKind::ChatCompletions);
+  EXPECT_FALSE(request.stream);
+  EXPECT_EQ(request.messages.at(0).role, "user");
+  EXPECT_FALSE(json_flag(json::parse(R"({"include_usage":null})"), "include_usage"));
+  EXPECT_TRUE(json_flag(json::parse(R"({"include_usage":true})"), "include_usage"));
+}
+
 TEST(ParseRequest, ClampsHugeTokenLimits) {
   const auto huge = parse_request(
       json::parse(R"({"messages":[{"role":"user","content":"x"}],"max_tokens":4294967296})"),
@@ -125,13 +135,14 @@ TEST(NestingExceeds, CountsBracketsOutsideStrings) {
   EXPECT_TRUE(nesting_exceeds(std::string(100000, '[') + std::string(100000, ']'), kMaxJsonDepth));
 }
 
-TEST(ParseRequest, WrongJsonTypesAreInvalidArguments) {
-  EXPECT_THROW(parse_request(json::parse(R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})"),
-                             ApiKind::ChatCompletions),
-               std::invalid_argument);
-  EXPECT_THROW(parse_request(json::parse(R"({"messages":[{"role":null,"content":"x"}]})"),
-                             ApiKind::ChatCompletions),
-               std::invalid_argument);
+TEST(ParseRequest, MistypedOptionalFieldsAreIgnored) {
+  const auto request = parse_request(
+      json::parse(R"({"model":5,"max_tokens":"x","stream":"yes","messages":[{"role":7,"content":"x"}]})"),
+      ApiKind::ChatCompletions);
+  EXPECT_TRUE(request.model.empty());
+  EXPECT_FALSE(request.max_tokens);
+  EXPECT_FALSE(request.stream);
+  EXPECT_EQ(request.messages.at(0).role, "user");
 }
 
 TEST(TokenMeter, CountsReasoningAndToolCallDeltas) {

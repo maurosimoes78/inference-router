@@ -150,9 +150,12 @@ TEST_F(RouterEndToEnd, InvalidJsonIsBadRequest) {
   const auto res = post("{not json");
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 400);
-  const auto wrong_type = post(R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})");
+  const auto wrong_type = post(R"({"messages":[{"role":"user","content":5}]})");
   ASSERT_TRUE(wrong_type);
-  EXPECT_EQ(wrong_type->status, 400);
+  EXPECT_EQ(wrong_type->status, 200);  // non-text content is ignored, not fatal
+  const auto null_stream = post(R"({"messages":[{"role":"user","content":"x"}],"stream":null})");
+  ASSERT_TRUE(null_stream);
+  EXPECT_EQ(null_stream->status, 200);
   const auto deep = post(R"({"messages":[{"role":"user","content":"x"}],"pad":)" +
                          std::string(100000, '[') + std::string(100000, ']') + "}");
   ASSERT_TRUE(deep);

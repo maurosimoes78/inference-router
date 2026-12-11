@@ -103,7 +103,8 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidCase{"port range", R"({"listen":{"port":70000}})"},
         InvalidCase{"threshold", R"({"routing":{"complexity_threshold":1.5}})"},
         InvalidCase{"interval", R"({"telemetry":{"interval_ms":0}})"},
-        InvalidCase{"section type", R"({"routing":[]})"}),
+        InvalidCase{"section type", R"({"routing":[]})"},
+        InvalidCase{"nested section type", R"({"routing":{"gpu_pressure":5}})"}),
     [](const auto& info) {
       std::string name = info.param.name;
       for (auto& c : name) {
