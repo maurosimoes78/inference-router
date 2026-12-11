@@ -31,7 +31,8 @@ int BackgroundListener::start(const std::string& host, int port) {
 
 void BackgroundListener::stop() {
   if (!running()) return;
-  stop_signal_.set(true);
+  stop_signal_.set(true);   // new requests are refused from here on
+  stop_signal_.wait_idle();  // requests already accepted are finished first
   server_.stop();
   thread_.join();
 }

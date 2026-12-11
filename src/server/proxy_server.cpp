@@ -119,8 +119,12 @@ struct ProxyServer::Impl {
   }
 
   void proxy(const httplib::Request& req, httplib::Response& res, ApiKind kind) {
-    // Refuse new work while stopping: the stream body would never be sent.
-    if (stop().stopping()) return net::reply_error(res, 503, "router is shutting down", wire::kServerError);
+    // Registered before the stop check, so stop() either refuses this request
+    // or waits for it; it can never close the server under a stream.
+    auto in_flight = stop().enter();
+    if (stop().stopping()) {
+      return net::reply_error(res, 503, "router is shutting down", wire::kServerError);
+    }
     auto parsed = net::read_request(req, res, [this, kind](nlohmann::json&& body) {
       return service->prepare(std::move(body), kind);
     });
@@ -140,7 +144,8 @@ struct ProxyServer::Impl {
       return;
     }
 
-    net::reply_event_stream(res, [this, prepared](std::size_t, httplib::DataSink& sink) {
+    net::reply_event_stream(res, [this, prepared, in_flight = std::move(in_flight)](
+                                     std::size_t, httplib::DataSink& sink) {
       relay_stream(*prepared, sink);
       return true;
     });
@@ -152,9 +157,10 @@ struct ProxyServer::Impl {
   // an upstream failure from that final event.
   void relay_stream(const PreparedRequest& prepared, httplib::DataSink& sink) {
     std::string failure;
+    bool between_events = true;  // the last relayed bytes closed an event
     try {
-      // In-flight streams are drained on stop; only new requests are refused.
-      const auto upstream = service->execute_stream(prepared, [&sink](std::string_view chunk) {
+      const auto upstream = service->execute_stream(prepared, [&](std::string_view chunk) {
+        if (!chunk.empty()) between_events = chunk.size() >= 2 && chunk.substr(chunk.size() - 2) == "\n\n";
         return sink.write(chunk.data(), chunk.size());
       });
       if (!upstream.ok()) failure = upstream_failure(prepared.route.backend, upstream);
@@ -164,6 +170,8 @@ struct ProxyServer::Impl {
       failure = "internal error";
     }
     if (!failure.empty()) {
+      // A stream cut mid-event would glue the error onto a broken line.
+      if (!between_events) sink.write("\n\n", 2);
       net::write_event(sink, wire::to_text(wire::error_body(failure, wire::kUpstreamError)));
     }
     sink.done();

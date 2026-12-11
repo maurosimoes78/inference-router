@@ -1,6 +1,8 @@
 // End-to-end: real HTTP between a client, the router and two fake upstreams.
 #include <gtest/gtest.h>
 
+#include <thread>
+
 #include <httplib.h>
 
 #include <nlohmann/json.hpp>
@@ -144,6 +146,20 @@ TEST_F(RouterEndToEnd, UnreachableBackendInStreamEmitsErrorEvent) {
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 200);  // headers precede the upstream call; the failure is an event
   EXPECT_NE(res->body.find("upstream_error"), std::string::npos);
+}
+
+TEST_F(RouterEndToEnd, StopWaitsForStreamsInProgress) {
+  httplib::Result streamed;
+  std::thread client_thread([&] { streamed = post(chat("Hi!", true, 200)); });
+  // Let the request reach the router, then stop it while the stream runs.
+  for (int i = 0; i < 200 && light.requests_served() == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  proxy->stop();
+  client_thread.join();
+  ASSERT_TRUE(streamed);
+  EXPECT_NE(streamed->body.find("data: [DONE]"), std::string::npos);
+  EXPECT_EQ(metrics->snapshot().requests_total, 1U);
 }
 
 TEST_F(RouterEndToEnd, InvalidJsonIsBadRequest) {

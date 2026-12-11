@@ -10,9 +10,9 @@
 namespace ir::net {
 
 // Runs an httplib::Server on its own thread. RAII: the destructor stops the
-// server and joins the thread. It owns the server's StopSignal, raised before
-// the server stops (to release long-running handlers) and cleared before it
-// starts. Internal to the library (not installed).
+// server and joins the thread. It owns the server's StopSignal: stop() raises
+// it (releasing long-running handlers and refusing new requests), waits for
+// the requests in progress, then closes the server. Internal to the library.
 class BackgroundListener {
  public:
   static constexpr std::size_t kMaxQueuedRequests = 256;
