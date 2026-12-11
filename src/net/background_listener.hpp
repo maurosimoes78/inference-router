@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <thread>
 
@@ -8,10 +9,16 @@
 namespace ir::net {
 
 // Runs an httplib::Server on its own thread. RAII: the destructor stops the
-// server and joins the thread. Internal to the library (not installed).
+// server and joins the thread. `on_stopping(true)` is called before the
+// server stops (to release long-running handlers) and `on_stopping(false)`
+// before it starts. Internal to the library (not installed).
 class BackgroundListener {
  public:
-  explicit BackgroundListener(httplib::Server& server, std::size_t threads);
+  using StoppingHook = std::function<void(bool stopping)>;
+
+  static constexpr std::size_t kMaxQueuedRequests = 256;
+
+  BackgroundListener(httplib::Server& server, std::size_t threads, StoppingHook on_stopping = {});
   ~BackgroundListener();
 
   BackgroundListener(const BackgroundListener&) = delete;
@@ -27,6 +34,7 @@ class BackgroundListener {
 
  private:
   httplib::Server& server_;
+  StoppingHook on_stopping_;
   std::thread thread_;
   int port_ = 0;
 };

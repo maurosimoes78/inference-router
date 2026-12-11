@@ -7,6 +7,16 @@
 
 namespace ir::net {
 
+inline constexpr const char* kJsonType = "application/json";
+inline constexpr const char* kEventStreamType = "text/event-stream";
+inline constexpr const char* kTextType = "text/plain";
+
+// Serialises without throwing: invalid UTF-8 (e.g. a Latin-1 upstream error
+// page) is replaced instead of raising json::type_error.
+inline std::string to_text(const nlohmann::json& value) {
+  return value.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 // One server-sent event frame ("event:" line only when `event` is not empty).
 inline std::string sse_frame(std::string_view data, std::string_view event = {}) {
   std::string frame;

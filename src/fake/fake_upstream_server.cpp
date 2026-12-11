@@ -10,9 +10,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ir/domain/epoch.hpp"
 #include "ir/upstream/openai_protocol.hpp"
 #include "net/background_listener.hpp"
-#include "net/wire_format.hpp"
+#include "net/http_replies.hpp"
 
 namespace ir {
 namespace {
@@ -26,12 +27,6 @@ constexpr std::array<const char*, 16> kVocabulary = {
 
 constexpr int kMaxTokens = 4096;
 
-long long unix_seconds() {
-  return std::chrono::duration_cast<std::chrono::seconds>(
-             std::chrono::system_clock::now().time_since_epoch())
-      .count();
-}
-
 std::string token_at(int index) {
   return kVocabulary[static_cast<std::size_t>(index) % kVocabulary.size()];
 }
@@ -41,9 +36,10 @@ std::string token_at(int index) {
 struct FakeUpstreamServer::Impl {
   Options options;
   httplib::Server server;
-  net::BackgroundListener listener{server, 16};
   std::atomic<bool> stopping{false};
   std::atomic<unsigned long long> served{0};
+  // Declared last: it is stopped before the members it signals go away.
+  net::BackgroundListener listener{server, 16, [this](bool value) { stopping = value; }};
 
   explicit Impl(Options opts) : options(std::move(opts)) {
     if (options.tokens_per_second <= 0.0) throw std::invalid_argument("tokens_per_second must be > 0");
@@ -55,12 +51,11 @@ struct FakeUpstreamServer::Impl {
       complete(req, res, /*chat=*/false);
     });
     server.Get("/v1/models", [this](const httplib::Request&, httplib::Response& res) {
-      const json models = {{"object", "list"},
-                           {"data", {{{"id", options.model}, {"object", "model"}}}}};
-      res.set_content(models.dump(), "application/json");
+      net::reply_json(res, {{"object", "list"},
+                            {"data", {{{"id", options.model}, {"object", "model"}}}}});
     });
     server.Get("/health", [](const httplib::Request&, httplib::Response& res) {
-      res.set_content(R"({"status":"ok"})", "application/json");
+      net::reply_health(res);
     });
   }
 
@@ -89,7 +84,7 @@ struct FakeUpstreamServer::Impl {
     return {{"id", "fake-" + std::to_string(served.load())},
             {"object", chat ? (chunk ? "chat.completion.chunk" : "chat.completion")
                             : "text_completion"},
-            {"created", unix_seconds()},
+            {"created", to_epoch_ms(std::chrono::system_clock::now()) / 1000},
             {"model", options.model}};
   }
 
@@ -105,10 +100,7 @@ struct FakeUpstreamServer::Impl {
     try {
       request = parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions);
     } catch (const std::invalid_argument& error) {
-      res.status = 400;
-      res.set_content(net::error_body(error.what(), "invalid_request_error").dump(),
-                      "application/json");
-      return;
+      return net::reply_error(res, 400, error.what(), "invalid_request_error");
     }
     ++served;
     const int tokens =
@@ -122,14 +114,14 @@ struct FakeUpstreamServer::Impl {
       json response = envelope(chat, false);
       response["choices"] = json::array({choice(chat, text, "length", false)});
       response["usage"] = usage(prompt, tokens);
-      res.set_content(response.dump(), "application/json");
+      net::reply_json(res, response);
       return;
     }
 
     const bool include_usage =
         body.contains("stream_options") && body["stream_options"].value("include_usage", false);
-    res.set_chunked_content_provider(
-        "text/event-stream",
+    net::reply_event_stream(
+        res,
         [this, chat, tokens, prompt, include_usage](std::size_t, httplib::DataSink& sink) {
           const auto send = [&sink](const json& payload) {
             const auto frame = net::sse_frame(payload.dump());
@@ -165,17 +157,9 @@ FakeUpstreamServer::FakeUpstreamServer(Options options)
 
 FakeUpstreamServer::~FakeUpstreamServer() { stop(); }
 
-void FakeUpstreamServer::start() {
-  if (impl_->listener.running()) return;
-  impl_->stopping = false;
-  impl_->listener.start(impl_->options.host, impl_->options.port);
-}
+void FakeUpstreamServer::start() { impl_->listener.start(impl_->options.host, impl_->options.port); }
 
-void FakeUpstreamServer::stop() {
-  if (!impl_->listener.running()) return;
-  impl_->stopping = true;
-  impl_->listener.stop();
-}
+void FakeUpstreamServer::stop() { impl_->listener.stop(); }
 
 int FakeUpstreamServer::port() const noexcept { return impl_->listener.port(); }
 

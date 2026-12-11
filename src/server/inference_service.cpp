@@ -16,7 +16,7 @@ double elapsed_ms(Clock::time_point from, Clock::time_point to) {
 // `decode_rate` is the streamed decode speed when it could be measured;
 // otherwise the speed is end-to-end (tokens over the whole request).
 RequestRecord make_record(const PreparedRequest& request, int status, Clock::time_point started,
-                          Clock::time_point first_token, std::uint64_t tokens,
+                          std::optional<Clock::time_point> first_token, std::uint64_t tokens,
                           std::optional<double> decode_rate) {
   const auto finished = Clock::now();
   RequestRecord record;
@@ -28,7 +28,8 @@ RequestRecord make_record(const PreparedRequest& request, int status, Clock::tim
   record.streamed = request.stream;
   record.status = status;
   record.latency_ms = elapsed_ms(started, finished);
-  record.time_to_first_token_ms = elapsed_ms(started, first_token);
+  // Without any generated output there is no first token to time.
+  record.time_to_first_token_ms = first_token ? elapsed_ms(started, *first_token) : 0.0;
   record.completion_tokens = tokens;
 
   const double total_s = std::chrono::duration<double>(finished - started).count();
@@ -64,7 +65,7 @@ UpstreamResponse InferenceService::execute(const PreparedRequest& request) {
                                   request.upstream_body);
 
   std::uint64_t tokens = 0;
-  if (response.status >= 200 && response.status < 300) {
+  if (response.ok()) {
     const auto parsed = nlohmann::json::parse(response.body, nullptr, false);
     if (!parsed.is_discarded()) tokens = completion_tokens(parsed);
   }
@@ -85,9 +86,8 @@ UpstreamResponse InferenceService::execute_stream(const PreparedRequest& request
       });
 
   meter.finish();
-  const auto first_token = meter.first_token_at().value_or(Clock::now());
-  hub_->publish(make_record(request, response.status, started, first_token, meter.tokens(),
-                            meter.tokens_per_second()));
+  hub_->publish(make_record(request, response.status, started, meter.first_token_at(),
+                            meter.tokens(), meter.tokens_per_second()));
   return response;
 }
 
