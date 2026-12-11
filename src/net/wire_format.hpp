@@ -10,6 +10,8 @@ namespace ir::net {
 inline constexpr const char* kJsonType = "application/json";
 inline constexpr const char* kEventStreamType = "text/event-stream";
 inline constexpr const char* kTextType = "text/plain";
+inline constexpr const char* kContentTypeHeader = "Content-Type";
+inline constexpr const char* kHealthPath = "/healthz";
 
 // OpenAI error types.
 inline constexpr const char* kInvalidRequestError = "invalid_request_error";

@@ -16,6 +16,16 @@ enum class ApiKind { ChatCompletions, Completions };
 
 std::string_view upstream_path(ApiKind kind) noexcept;
 
+inline constexpr std::string_view kModelsPath = "/v1/models";
+
+// Copying or serialising JSON recurses once per nesting level, so a request
+// nested deeper than this is refused before it is parsed.
+inline constexpr std::size_t kMaxJsonDepth = 64;
+
+// True when `text` nests arrays/objects deeper than `limit` (strings are
+// skipped, so brackets inside them do not count).
+[[nodiscard]] bool nesting_exceeds(std::string_view text, std::size_t limit) noexcept;
+
 // Extracts the routing-relevant view of a request body. Throws
 // std::invalid_argument when the body is not a valid request of that kind.
 ChatRequest parse_request(const nlohmann::json& body, ApiKind kind);

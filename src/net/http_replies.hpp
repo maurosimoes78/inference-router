@@ -4,6 +4,7 @@
 
 #include <httplib.h>
 
+#include "ir/upstream/openai_protocol.hpp"
 #include "net/wire_format.hpp"
 
 namespace ir::net {
@@ -16,6 +17,18 @@ inline void reply_json(httplib::Response& response, const nlohmann::json& body, 
 inline void reply_error(httplib::Response& response, int status, const std::string& message,
                         const char* type) {
   reply_json(response, error_body(message, type), status);
+}
+
+// Parses a request body, refusing nesting deeper than kMaxJsonDepth. Returns
+// a discarded value (and writes a 400) when the body cannot be used.
+inline nlohmann::json parse_body(const httplib::Request& request, httplib::Response& response) {
+  if (nesting_exceeds(request.body, kMaxJsonDepth)) {
+    reply_error(response, 400, "body is nested too deeply", kInvalidRequestError);
+    return nlohmann::json(nlohmann::json::value_t::discarded);
+  }
+  auto body = nlohmann::json::parse(request.body, nullptr, false);
+  if (body.is_discarded()) reply_error(response, 400, "body is not valid JSON", kInvalidRequestError);
+  return body;
 }
 
 inline void reply_health(httplib::Response& response) {

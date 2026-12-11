@@ -85,10 +85,10 @@ struct ProxyServer::Impl {
     server.Post(std::string(upstream_path(ApiKind::Completions)), [this](const httplib::Request& req, httplib::Response& res) {
       proxy(req, res, ApiKind::Completions);
     });
-    server.Get("/v1/models", [this](const httplib::Request&, httplib::Response& res) {
+    server.Get(std::string(kModelsPath), [this](const httplib::Request&, httplib::Response& res) {
       net::reply_json(res, models());
     });
-    server.Get("/healthz", [](const httplib::Request&, httplib::Response& res) {
+    server.Get(net::kHealthPath, [](const httplib::Request&, httplib::Response& res) {
       net::reply_health(res);
     });
     server.Get("/api/backends", [this](const httplib::Request&, httplib::Response& res) {
@@ -126,10 +126,10 @@ struct ProxyServer::Impl {
   }
 
   void proxy(const httplib::Request& req, httplib::Response& res, ApiKind kind) {
-    const auto body = json::parse(req.body, nullptr, false);
-    if (body.is_discarded()) {
-      return net::reply_error(res, 400, "body is not valid JSON", net::kInvalidRequestError);
-    }
+    // Refuse new work while stopping: the stream body would never be sent.
+    if (stopping.load()) return net::reply_error(res, 503, "router is shutting down", net::kServerError);
+    const auto body = net::parse_body(req, res);
+    if (body.is_discarded()) return;
 
     std::shared_ptr<const PreparedRequest> prepared;
     try {
@@ -206,13 +206,14 @@ struct ProxyServer::Impl {
 
   // OpenAI model list: "auto" plus one entry per backend.
   [[nodiscard]] json models() const {
-    json data = json::array();
-    data.push_back({{"id", "auto"}, {"object", "model"}, {"owned_by", "inference-router"}});
+    const auto entry = [](const std::string& id) {
+      return json{{"id", id}, {"object", "model"}, {"owned_by", "inference-router"}};
+    };
+    json data = json::array({entry("auto")});
     for (const auto& backend : registry->all()) {
-      data.push_back({{"id", backend.name},
-                      {"object", "model"},
-                      {"owned_by", "inference-router"},
-                      {"backend", describe(backend)}});
+      auto model = entry(backend.name);
+      model["backend"] = describe(backend);
+      data.push_back(std::move(model));
     }
     return {{"object", "list"}, {"data", data}};
   }

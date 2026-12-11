@@ -10,6 +10,7 @@ BackgroundListener::BackgroundListener(httplib::Server& server, std::size_t thre
   // Bounded queue: beyond it new connections are refused instead of waiting
   // behind long-lived streams forever.
   server_.new_task_queue = [threads] { return new httplib::ThreadPool(threads, kMaxQueuedRequests); };
+  server_.set_payload_max_length(kMaxPayloadBytes);
 }
 
 BackgroundListener::~BackgroundListener() { stop(); }

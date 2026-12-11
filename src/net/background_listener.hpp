@@ -17,6 +17,7 @@ class BackgroundListener {
   using StoppingHook = std::function<void(bool stopping)>;
 
   static constexpr std::size_t kMaxQueuedRequests = 256;
+  static constexpr std::size_t kMaxPayloadBytes = 16u << 20;
 
   BackgroundListener(httplib::Server& server, std::size_t threads, StoppingHook on_stopping = {});
   ~BackgroundListener();

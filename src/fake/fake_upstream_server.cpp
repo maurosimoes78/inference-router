@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <stdexcept>
 #include <thread>
 
@@ -26,6 +27,7 @@ constexpr std::array<const char*, 16> kVocabulary = {
     " model", " and",    " sends",  " harder", " ones",    " to",     " the big", " one."};
 
 constexpr int kMaxTokens = 4096;
+constexpr double kMinTokensPerSecond = 1e-3;
 
 std::string token_at(int index) {
   return kVocabulary[static_cast<std::size_t>(index) % kVocabulary.size()];
@@ -42,7 +44,9 @@ struct FakeUpstreamServer::Impl {
   net::BackgroundListener listener{server, 16, [this](bool value) { stopping = value; }};
 
   explicit Impl(Options opts) : options(std::move(opts)) {
-    if (options.tokens_per_second <= 0.0) throw std::invalid_argument("tokens_per_second must be > 0");
+    if (!std::isfinite(options.tokens_per_second) || options.tokens_per_second < kMinTokensPerSecond) {
+      throw std::invalid_argument("tokens_per_second must be a finite number >= 0.001");
+    }
 
     server.Post(std::string(upstream_path(ApiKind::ChatCompletions)), [this](const httplib::Request& req, httplib::Response& res) {
       complete(req, res, /*chat=*/true);
@@ -50,11 +54,11 @@ struct FakeUpstreamServer::Impl {
     server.Post(std::string(upstream_path(ApiKind::Completions)), [this](const httplib::Request& req, httplib::Response& res) {
       complete(req, res, /*chat=*/false);
     });
-    server.Get("/v1/models", [this](const httplib::Request&, httplib::Response& res) {
+    server.Get(std::string(kModelsPath), [this](const httplib::Request&, httplib::Response& res) {
       net::reply_json(res, {{"object", "list"},
                             {"data", {{{"id", options.model}, {"object", "model"}}}}});
     });
-    server.Get("/healthz", [](const httplib::Request&, httplib::Response& res) {
+    server.Get(net::kHealthPath, [](const httplib::Request&, httplib::Response& res) {
       net::reply_health(res);
     });
   }
@@ -95,7 +99,8 @@ struct FakeUpstreamServer::Impl {
   }
 
   void complete(const httplib::Request& req, httplib::Response& res, bool chat) {
-    const auto body = json::parse(req.body, nullptr, false);
+    const auto body = net::parse_body(req, res);
+    if (body.is_discarded()) return;
     ChatRequest request;
     try {
       request = parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions);

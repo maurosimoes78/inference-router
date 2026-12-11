@@ -1,5 +1,7 @@
 #include "ir/upstream/openai_protocol.hpp"
 
+#include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 #include <nlohmann/json.hpp>
@@ -26,7 +28,13 @@ std::string content_text(const json& content) {
 
 std::optional<int> max_tokens(const json& body) {
   for (const char* key : {"max_tokens", "max_completion_tokens", "n_predict"}) {
-    if (body.contains(key) && body[key].is_number_integer()) return body[key].get<int>();
+    if (!body.contains(key) || !body[key].is_number_integer()) continue;
+    if (body[key].is_number_unsigned()) {
+      return static_cast<int>(std::min<unsigned long long>(
+          body[key].get<unsigned long long>(), std::numeric_limits<int>::max()));
+    }
+    return static_cast<int>(std::clamp<long long>(body[key].get<long long>(), 0,
+                                                  std::numeric_limits<int>::max()));
   }
   return std::nullopt;
 }
@@ -72,6 +80,32 @@ std::optional<std::uint64_t> reported_tokens(const json& payload) {
 }
 
 }  // namespace
+
+bool nesting_exceeds(std::string_view text, std::size_t limit) noexcept {
+  std::size_t depth = 0;
+  bool in_string = false;
+  bool escaped = false;
+  for (const char c : text) {
+    if (in_string) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (c == '"') {
+      in_string = true;
+    } else if (c == '[' || c == '{') {
+      if (++depth > limit) return true;
+    } else if ((c == ']' || c == '}') && depth > 0) {
+      --depth;
+    }
+  }
+  return false;
+}
 
 std::string_view upstream_path(ApiKind kind) noexcept {
   return kind == ApiKind::ChatCompletions ? "/v1/chat/completions" : "/v1/completions";
