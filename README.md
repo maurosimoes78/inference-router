@@ -25,7 +25,7 @@ whether the small model is actually saving anything.
 ## Highlights
 
 - **Drop-in endpoint**: clients keep talking to `/v1/chat/completions` and `/v1/completions`;
-  streaming (SSE) is relayed chunk by chunk. Use `"model": "auto"` to let the router decide,
+  streaming (SSE) is relayed event by event. Use `"model": "auto"` to let the router decide,
   or name a backend to pin it.
 - **Pluggable complexity heuristic** (Strategy) and a **chain of routing policies**
   (Chain of Responsibility) that you configure, not code.
@@ -290,7 +290,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 121 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 123 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
@@ -330,8 +330,9 @@ scripts/         demo launchers
 - A streamed response commits its `200` before the upstream answers, so an upstream failure
   arrives as a final SSE error event rather than as an HTTP status. Waiting for the upstream
   headers first would fix it at the cost of a hand-off between threads.
-- Stopping the router refuses new requests with `503`, lets buffered requests finish (bounded
-  by the upstream read timeout) and ends open streams with a final error event.
+- Stopping the router refuses new requests with `503`, lets buffered requests finish and ends
+  open streams with a final error event at their next upstream chunk (recorded with status
+  503). Either can take up to the upstream read timeout when a backend is silent.
 - A client that disconnects mid-stream is recorded with status 499, as nginx does; it counts as
   a request but not as a backend error.
 - No authentication: bind it to localhost or put it behind a reverse proxy.
