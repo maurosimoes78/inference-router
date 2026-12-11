@@ -37,7 +37,11 @@ void TelemetrySampler::sample_once() {
     const std::lock_guard lock(mutex_);
     latest_ = sample;
   }
-  hub_->publish(sample);
+  try {
+    hub_->publish(sample);
+  } catch (const std::exception&) {
+    // An observer failure must not end the sampling thread.
+  }
 }
 
 std::optional<GpuSample> TelemetrySampler::latest() const {

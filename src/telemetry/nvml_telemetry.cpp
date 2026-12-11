@@ -108,7 +108,7 @@ unsigned NvmlTelemetry::device_count() const noexcept {
 GpuSample NvmlTelemetry::sample() {
   GpuSample sample;
   sample.at = std::chrono::system_clock::now();
-  sample.source = "nvml";
+  sample.source = std::string(name());
   for (std::size_t slot = 0; slot < impl_->devices.size(); ++slot) {
     sample.devices.push_back(impl_->read(slot));
   }

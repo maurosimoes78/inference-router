@@ -2,12 +2,12 @@
 #include <cmath>
 #include <string>
 
-#include "ir/telemetry/gpu_telemetry.hpp"
+#include "ir/telemetry/simulated_telemetry.hpp"
 
 namespace ir {
 
 GpuSample NullTelemetry::sample() {
-  return GpuSample{std::chrono::system_clock::now(), "none", {}};
+  return GpuSample{std::chrono::system_clock::now(), std::string(name()), {}};
 }
 
 MockTelemetry::MockTelemetry() : MockTelemetry(Profile{}) {}
@@ -32,7 +32,7 @@ GpuSample MockTelemetry::sample() {
   device.utilization_pct = static_cast<unsigned>(std::lround(100.0 * load));
   device.power_watts = profile_.base_power_watts + 110.0 * load;
 
-  return GpuSample{std::chrono::system_clock::now(), "mock", {device}};
+  return GpuSample{std::chrono::system_clock::now(), std::string(name()), {device}};
 }
 
 }  // namespace ir
