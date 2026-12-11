@@ -6,14 +6,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ir/domain/epoch.hpp"
+
 namespace ir {
 namespace {
 
 using nlohmann::json;
-
-std::int64_t epoch_ms(std::chrono::system_clock::time_point at) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
-}
 
 std::string escape_label(const std::string& value) {
   std::string escaped;
@@ -29,9 +27,10 @@ std::string escape_label(const std::string& value) {
 }
 
 std::string format_number(double value) {
+  if (std::isnan(value)) return "NaN";
   if (std::isinf(value)) return value > 0 ? "+Inf" : "-Inf";
   std::ostringstream out;
-  out.precision(10);
+  out.precision(17);
   out << value;
   return out.str();
 }
@@ -40,7 +39,7 @@ std::string label(const char* key, const std::string& value) {
   return std::string(key) + "=\"" + escape_label(value) + '"';
 }
 
-// Writes HELP/TYPE once per metric family, then its samples.
+// Builder for the text exposition: HELP/TYPE once per family, then samples.
 class PrometheusWriter {
  public:
   void family(const char* name, const char* type, const char* help) {
@@ -82,7 +81,7 @@ json to_json(const GpuSample& sample) {
                        {"utilization_pct", device.utilization_pct},
                        {"power_watts", device.power_watts}});
   }
-  return {{"timestamp_ms", epoch_ms(sample.at)}, {"source", sample.source}, {"devices", devices}};
+  return {{"timestamp_ms", to_epoch_ms(sample.at)}, {"source", sample.source}, {"devices", devices}};
 }
 
 json to_json(const MetricsSnapshot& snapshot) {
