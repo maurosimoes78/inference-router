@@ -8,8 +8,8 @@ A small C++ proxy that sits in front of local, OpenAI-compatible inference serve
 
 1. **Routes each prompt to the right model.** Simple prompts go to a small, fast model;
    demanding ones (reasoning, code, long context, large outputs) go to a bigger one.
-   When the GPU is under pressure (VRAM nearly full or running hot) everything is sent to
-   the light model until it recovers.
+   When the GPU is under pressure (VRAM nearly full or running hot) every request that does
+   not pin a model is sent to the light one until it recovers.
 2. **Measures what is happening, live.** Latency, time to first token, tokens per second,
    VRAM, temperature, utilisation and power — exposed as JSON, as a Server-Sent Events
    stream, as a Prometheus endpoint, and in a React dashboard.
@@ -109,12 +109,13 @@ X-Router-Complexity: 0.620
 | `MetricsHub` / `MetricsObserver` | Observer | producers (requests, GPU sampler) know nothing about consumers (aggregator, log, future exporters) |
 | `GpuTelemetry` → NVML / mock / none | Strategy, Adapter, Null Object, Factory Method (`make_telemetry`) | the router and the sampler never know where readings come from |
 | `UpstreamClient` → `HttplibUpstream` | Adapter (port) | the application service is testable with an in-memory upstream |
-| `ProxyServer`, `NvmlTelemetry`, `FakeUpstreamServer` | Facade + PIMPL | the HTTP library and the NVML handle never leak into other translation units |
+| `ProxyServer`, `FakeUpstreamServer` | Facade + PIMPL | cpp-httplib stays out of the library's public headers |
+| `NvmlTelemetry` | Adapter + PIMPL | the driver handle and function table stay in one translation unit |
 | `PrometheusWriter` | Builder | assembles the exposition text family by family |
-| `run_cli` (apps) | Template Method | the three executables share argument parsing, `--help` and error handling |
+| `run_cli` (apps) | Execute Around | the three executables share argument parsing, `--help` and error handling |
 | `SharedLibrary`, `TelemetrySampler`, `BackgroundListener` | RAII | libraries are unloaded, NVML is shut down and threads are joined on every path |
 | `MetricsSnapshotSource`, `GpuSnapshotSource` | Interface Segregation | the HTTP layer and the router only see the read side they need |
-| `apps/router_main.cpp` | Composition root | the only place where concrete classes are chosen |
+| `apps/router_main.cpp` | Composition root | picks the configured strategies, adapters and observers and wires them; the policy chain comes from the `build_policy_chain` factory |
 
 The NVML API is declared locally (`include/ir/telemetry/nvml_api.hpp`) as an ABI-compatible
 function table, resolved with `LoadLibrary`/`dlopen` from the driver's `nvml.dll` /
@@ -126,7 +127,8 @@ separate test exercises the real driver when one is present.
 
 ### Requirements
 
-- CMake ≥ 3.25 and a C++20 compiler (MSVC 2022, GCC 11+, Clang 14+)
+- CMake ≥ 3.25 and a C++20 compiler with `std::jthread` (MSVC 2022, GCC 11+, or Clang 18+ /
+  Clang with libstdc++)
 - Node.js 20+ for the dashboard
 - Optional: an NVIDIA driver for real GPU telemetry
 
@@ -195,6 +197,14 @@ cd dashboard
 npm run dev          # proxies /api to http://127.0.0.1:8080 (override with ROUTER_URL)
 ```
 
+A dashboard hosted elsewhere can point at any router with `VITE_ROUTER_URL=http://host:8080`
+at build time (the metrics endpoints send `Access-Control-Allow-Origin: *`).
+
+```bash
+# REQUESTS sets how many requests scripts/demo.sh sends (default 60)
+REQUESTS=200 TELEMETRY=mock-stress scripts/demo.sh build
+```
+
 ## Configuration
 
 ```jsonc
@@ -215,11 +225,13 @@ npm run dev          # proxies /api to http://127.0.0.1:8080 (override with ROUT
 }
 ```
 
-- Several backends may share a tier; they are used round-robin.
-- Backend URLs are plain `http://` (the build has no TLS); local servers rarely need it, and a
-  reverse proxy can terminate TLS in front of a remote one.
-- Every value is validated at start-up; a bad estimator name, telemetry mode, threshold or URL
-  stops the router with the offending field.
+- Several backends may share a tier; each tier rotates round-robin over its replicas. A request
+  pinned to an upstream model id rotates over the backends serving that model.
+- Backend URLs are plain `http://host[:port]` (the build has no TLS, and the `/v1/...` paths are
+  added by the router, so a base URL ending in `/v1` is rejected). Local servers rarely need TLS;
+  a reverse proxy can terminate it in front of a remote one.
+- Every value, including the command-line overrides, is validated at start-up; a bad estimator
+  name, telemetry mode, threshold or URL stops the router with the offending field.
 - `auto` telemetry uses NVML when the driver is present and falls back to the simulator
   (the dashboard labels it "simulated"). `nvml` fails fast if the driver is missing.
 - Command-line flags override the file: `--host`, `--port`, `--telemetry`, `--dashboard`,
@@ -273,7 +285,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 93 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 99 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
@@ -308,7 +320,13 @@ scripts/         demo launchers
 - Only NVIDIA GPUs are read. ROCm SMI or Apple's IOReport would be additional `GpuTelemetry`
   strategies.
 - Every open stream (a completion or a dashboard tab) holds one of the 64 HTTP threads for as
-  long as it lasts; an event-driven server would lift that limit.
+  long as it lasts, and at most 256 further connections wait in the queue; an event-driven
+  server would lift that limit.
+- A streamed response commits its `200` before the upstream answers, so an upstream failure
+  arrives as a final SSE error event rather than as an HTTP status. Waiting for the upstream
+  headers first would fix it at the cost of a hand-off between threads.
+- Stopping the router lets in-flight requests finish (bounded by the upstream read timeout).
+- A client that disconnects mid-stream is recorded with status 499, as nginx does.
 - No authentication: bind it to localhost or put it behind a reverse proxy.
 
 ## License
