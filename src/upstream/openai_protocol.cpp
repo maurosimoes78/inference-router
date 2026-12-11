@@ -210,8 +210,11 @@ void TokenMeter::feed(std::string_view chunk, Clock::time_point now) {
   }
   buffer_.erase(0, start);
   if (buffer_.size() > kMaxLineBytes) {
-    buffer_.clear();
-    dropping_line_ = true;
+    // A trailing CR already ends the line: keep it so the next read can pair
+    // it with an LF; otherwise skip the rest of the line.
+    const bool line_ended = buffer_.back() == '\r';
+    buffer_.assign(line_ended ? "\r" : "");
+    dropping_line_ = !line_ended;
   }
 }
 
