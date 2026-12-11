@@ -52,7 +52,7 @@ flowchart LR
         r --> chain[RoutingPolicy chain<br/><i>Chain of Responsibility</i>]
         r --> reg[BackendRegistry]
         r -.latest sample.-> sampler
-        service --> up[UpstreamClient<br/><i>Adapter</i>]
+        service --> up[HttplibUpstream<br/><i>Adapter of the UpstreamClient port</i>]
         service -->|RequestRecord| hub[MetricsHub<br/><i>Observer subject</i>]
         sampler[TelemetrySampler] -->|GpuSample| hub
         sampler --> tel[GpuTelemetry<br/><i>Strategy</i>]
@@ -330,8 +330,8 @@ scripts/         demo launchers
 - A streamed response commits its `200` before the upstream answers, so an upstream failure
   arrives as a final SSE error event rather than as an HTTP status. Waiting for the upstream
   headers first would fix it at the cost of a hand-off between threads.
-- Stopping the router lets in-flight requests, streamed or not, finish (bounded by the upstream
-  read timeout).
+- Stopping the router refuses new requests with `503`, lets buffered requests finish (bounded
+  by the upstream read timeout) and ends open streams with a final error event.
 - A client that disconnects mid-stream is recorded with status 499, as nginx does; it counts as
   a request but not as a backend error.
 - No authentication: bind it to localhost or put it behind a reverse proxy.
