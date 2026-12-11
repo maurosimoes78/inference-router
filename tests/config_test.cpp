@@ -105,8 +105,8 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidCase{"interval", R"({"telemetry":{"interval_ms":0}})"},
         InvalidCase{"section type", R"({"routing":[]})"},
         InvalidCase{"nested section type", R"({"routing":{"gpu_pressure":5}})"}),
-    [](const auto& info) {
-      std::string name = info.param.name;
+    [](const ::testing::TestParamInfo<InvalidCase>& test_case) {
+      std::string name = test_case.param.name;
       for (auto& c : name) {
         if (c == ' ') c = '_';
       }
