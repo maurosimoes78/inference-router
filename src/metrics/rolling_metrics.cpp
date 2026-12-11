@@ -102,7 +102,9 @@ MetricsSnapshot RollingMetrics::snapshot() const {
   for (const auto& point : recent_) {
     if (!point.ok) continue;
     latencies.push_back(point.latency_ms);
-    if (point.streamed) first_tokens.push_back(point.time_to_first_token_ms);
+    if (point.streamed && point.time_to_first_token_ms > 0.0) {
+      first_tokens.push_back(point.time_to_first_token_ms);
+    }
     if (point.tokens_per_second > 0.0) throughput.push_back(point.tokens_per_second);
   }
   snapshot.latency_p50_ms = percentile(latencies, 0.50);
