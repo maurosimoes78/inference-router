@@ -4,6 +4,7 @@
 #include <iterator>
 #include <string>
 
+#include "ir/telemetry/null_telemetry.hpp"
 #include "ir/telemetry/nvml_telemetry.hpp"
 #include "ir/telemetry/simulated_telemetry.hpp"
 

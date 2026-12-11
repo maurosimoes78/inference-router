@@ -2,6 +2,7 @@
 #include <cmath>
 #include <string>
 
+#include "ir/telemetry/null_telemetry.hpp"
 #include "ir/telemetry/simulated_telemetry.hpp"
 
 namespace ir {

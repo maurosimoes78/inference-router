@@ -7,14 +7,6 @@
 
 namespace ir {
 
-// Null Object: reports no devices, for hosts without a GPU.
-class NullTelemetry final : public GpuTelemetry {
- public:
-  [[nodiscard]] GpuSample sample() override;
-  static constexpr std::string_view kName = "none";
-  [[nodiscard]] std::string_view name() const noexcept override { return kName; }
-};
-
 // Deterministic simulated GPU, so the dashboard and the GPU-pressure policy
 // can be exercised on machines without an NVIDIA card.
 class SimulatedTelemetry final : public GpuTelemetry {
