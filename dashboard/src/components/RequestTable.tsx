@@ -6,6 +6,8 @@ interface RequestTableProps {
   limit?: number;
 }
 
+const COLUMNS = ["Time", "Backend", "Tier", "Complexity", "Latency", "TTFT", "Speed", "Tokens", "Status"];
+
 // Table view of the most recent requests (the accessible twin of the charts).
 export function RequestTable({ requests, limit = 12 }: RequestTableProps) {
   const rows = [...requests].reverse().slice(0, limit);
@@ -14,21 +16,17 @@ export function RequestTable({ requests, limit = 12 }: RequestTableProps) {
       <caption>Recent requests</caption>
       <thead>
         <tr>
-          <th scope="col">Time</th>
-          <th scope="col">Backend</th>
-          <th scope="col">Tier</th>
-          <th scope="col">Complexity</th>
-          <th scope="col">Latency</th>
-          <th scope="col">TTFT</th>
-          <th scope="col">Speed</th>
-          <th scope="col">Tokens</th>
-          <th scope="col">Status</th>
+          {COLUMNS.map((column) => (
+            <th key={column} scope="col">
+              {column}
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 && (
           <tr>
-            <td colSpan={9}>No requests yet.</td>
+            <td colSpan={COLUMNS.length}>No requests yet.</td>
           </tr>
         )}
         {rows.map((r, i) => (

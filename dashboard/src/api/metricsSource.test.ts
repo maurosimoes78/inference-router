@@ -76,7 +76,7 @@ describe("ServerSentEventsSource", () => {
       opened[1].emit("metrics", snapshot());
       expect(states[states.length - 1]).toBe("live");
       const calls = fetcher.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(4_000);
       expect(fetcher.mock.calls.length).toBe(calls);  // polling stopped
       unsubscribe();
     } finally {
@@ -115,6 +115,26 @@ describe("ServerSentEventsSource", () => {
       const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot() });
       const { states, unsubscribe } = setup(fetcher);
       await vi.advanceTimersByTimeAsync(5_000);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(states[states.length - 1]).toBe("polling");
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats a stream that stalls after its first event as failed", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot() });
+      const { events, states, unsubscribe } = setup(fetcher);
+      events.emit("metrics", snapshot());
+      await vi.advanceTimersByTimeAsync(4_000);
+      events.emit("metrics", snapshot());  // still alive: the watchdog restarts
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(fetcher).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);  // 5 s of silence
+      expect(events.closed).toBe(true);
       expect(fetcher).toHaveBeenCalledTimes(1);
       expect(states[states.length - 1]).toBe("polling");
       unsubscribe();
