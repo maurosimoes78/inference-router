@@ -32,8 +32,9 @@ whether the small model is actually saving anything.
 - **Real GPU telemetry through NVML**, loaded at run time: no CUDA toolkit or `nvml.h` is needed
   to build, and the router still runs — with a simulated or empty GPU — on machines without
   an NVIDIA driver.
-- **Accurate throughput**: tokens/s is measured from the first streamed token, and the router
-  asks the upstream to append exact usage to the stream (`stream_options.include_usage`).
+- **Honest throughput**: for streamed requests tokens/s is the decode speed between the first
+  and the last generated delta (content, reasoning or tool calls), scaled by the exact usage when
+  the upstream reports it; request bodies are forwarded untouched except for `model`.
 - **Observability built in**: `/metrics` (Prometheus), `/api/metrics` (JSON), `/api/events` (SSE).
 - **Fake upstreams** so the whole thing can be demoed and tested without downloading a model.
 
@@ -83,9 +84,10 @@ flowchart LR
    | 3 | `ComplexityThresholdPolicy` | always | heavy if score ≥ threshold, else light |
    | 4 | `FallbackPolicy` | always (safety net) | light tier |
 
-3. The body is forwarded with `model` rewritten to the backend's model id. Streamed responses are
-   relayed as they arrive while a `TokenMeter` parses the SSE frames to time the first token and
-   count tokens.
+3. The body is forwarded with only `model` rewritten to the backend's model id. Streamed responses
+   are relayed as they arrive while a `TokenMeter` parses the SSE frames to time the first and last
+   token and count them. An upstream error (non-2xx, unreachable or a stream cut short) on a streamed
+   request becomes a final SSE `error` event, since the 200 headers are already on the wire.
 4. A `RequestRecord` is published to the `MetricsHub`, which fans it out to the observers
    (`RollingMetrics` for the API and dashboard, `LogObserver` for the console).
 
@@ -108,6 +110,8 @@ X-Router-Complexity: 0.620
 | `GpuTelemetry` → NVML / mock / none | Strategy, Adapter, Null Object, Factory Method (`make_telemetry`) | the router and the sampler never know where readings come from |
 | `UpstreamClient` → `HttplibUpstream` | Adapter (port) | the application service is testable with an in-memory upstream |
 | `ProxyServer`, `NvmlTelemetry`, `FakeUpstreamServer` | Facade + PIMPL | the HTTP library and the NVML handle never leak into other translation units |
+| `PrometheusWriter` | Builder | assembles the exposition text family by family |
+| `run_cli` (apps) | Template Method | the three executables share argument parsing, `--help` and error handling |
 | `SharedLibrary`, `TelemetrySampler`, `BackgroundListener` | RAII | libraries are unloaded, NVML is shut down and threads are joined on every path |
 | `MetricsSnapshotSource`, `GpuSnapshotSource` | Interface Segregation | the HTTP layer and the router only see the read side they need |
 | `apps/router_main.cpp` | Composition root | the only place where concrete classes are chosen |
@@ -146,18 +150,20 @@ npm run build        # outputs dashboard/dist
 ### Run the demo (no model needed)
 
 ```bash
-scripts/demo.sh build                     # Linux / macOS
+scripts/demo.sh build                     # Linux
 scripts\demo.ps1 -BuildDir build          # Windows
 ```
 
 This starts two fake upstreams (a fast "light" model on `:9001` and a slower "heavy" one on
-`:9002`), the router on `:8080` serving the dashboard, and the load generator. Then open
-<http://127.0.0.1:8080/>. Set `TELEMETRY=mock` (or `-Telemetry mock`) to force the simulated GPU.
+`:9002`), the router on `:8080` and the load generator. When `dashboard/dist` exists (run
+`npm run build` first) the router also serves the dashboard at <http://127.0.0.1:8080/>.
+Set `TELEMETRY=mock` (or `-Telemetry mock`) to force the simulated GPU, or `mock-stress` for a
+simulated GPU that periodically crosses the pressure limits, so `gpu-pressure` decisions show up.
 
 Or by hand:
 
 ```bash
-./build/apps/fake-upstream --port 9001 --model light-model --tps 120 &
+./build/apps/fake-upstream --port 9001 --model light-model --tps 120 --ttft-ms 40 &
 ./build/apps/fake-upstream --port 9002 --model heavy-model --tps 35 --ttft-ms 250 &
 ./build/apps/inference-router --config config/router.example.json --dashboard dashboard/dist &
 
@@ -203,13 +209,17 @@ npm run dev          # proxies /api to http://127.0.0.1:8080 (override with ROUT
     "complexity_threshold": 0.3,         // 0..1, scores at or above go to the heavy tier
     "gpu_pressure": { "enabled": true, "max_vram_ratio": 0.92, "max_temperature_c": 85 }
   },
-  "telemetry": { "mode": "auto", "interval_ms": 1000 },   // auto | nvml | mock | none
+  "telemetry": { "mode": "auto", "interval_ms": 1000 },   // auto | nvml | mock | mock-stress | none
   "upstream": { "connect_timeout_ms": 2000, "read_timeout_ms": 120000 },
   "dashboard_dir": ""
 }
 ```
 
 - Several backends may share a tier; they are used round-robin.
+- Backend URLs are plain `http://` (the build has no TLS); local servers rarely need it, and a
+  reverse proxy can terminate TLS in front of a remote one.
+- Every value is validated at start-up; a bad estimator name, telemetry mode, threshold or URL
+  stops the router with the offending field.
 - `auto` telemetry uses NVML when the driver is present and falls back to the simulator
   (the dashboard labels it "simulated"). `nvml` fails fast if the driver is missing.
 - Command-line flags override the file: `--host`, `--port`, `--telemetry`, `--dashboard`,
@@ -238,13 +248,18 @@ and a new estimator is one class plus one line in `make_estimator`.
 | POST | `/v1/completions` | legacy text completions |
 | GET | `/v1/models` | `auto` plus one entry per backend |
 | GET | `/api/metrics` | full snapshot as JSON |
-| GET | `/api/events` | SSE stream, one `metrics` event per second |
+| GET | `/api/events` | SSE stream, one `metrics` event per second (the dashboard falls back to polling `/api/metrics` and reconnects) |
 | GET | `/api/backends` | configured backends |
 | GET | `/metrics` | Prometheus text format |
 | GET | `/healthz` | liveness |
 
 Errors follow the OpenAI shape: `400 invalid_request_error` for malformed bodies and
-`502 upstream_error` when a backend is unreachable (as a final SSE event when streaming).
+`502 upstream_error` when a backend is unreachable. On streamed requests any upstream failure is
+reported as a final SSE event carrying the same error object.
+
+`ir_tokens_per_second` and the dashboard's speed mix two views on purpose: streamed requests report
+decode speed, buffered ones report end-to-end speed (prefill included), because a buffered
+response carries no timing for individual tokens.
 
 ### Prometheus metrics
 
@@ -258,21 +273,24 @@ Errors follow the OpenAI shape: `400 invalid_request_error` for malformed bodies
 
 ## Testing
 
-- **C++ (GoogleTest, 81 tests)**: estimators, every policy and the chain order, the registry,
-  the aggregator and both exporters, the NVML adapter against a fake driver table, the sampler
-  thread, SSE token metering across arbitrary chunk splits, configuration validation, the
-  application service with an in-memory upstream, and end-to-end tests that run real HTTP
-  between a client, the router and two fake upstreams (routing, streaming, pinning, 502s,
+- **C++ (GoogleTest, 93 tests)**: estimators, every policy and the chain order, the registry,
+  the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
+  GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
+  and tool-call deltas, decode speed), configuration validation, the application service with an
+  in-memory upstream (including failed streams), and end-to-end tests that run real HTTP between
+  a client, the router and two fake upstreams (routing, streaming, pinning, 400s, 502s,
   Prometheus and the event stream).
 - **NVML on hardware**: `NvmlLive.ReadsRealDeviceWhenAvailable` reads the real driver when
   present and is skipped otherwise, so CI stays green on runners without a GPU.
-- **Dashboard (Vitest + Testing Library)**: scales and formatting, series shaping, the SSE source
-  with its polling fallback, and rendering of tiles, charts, tooltip and table.
+- **Dashboard (Vitest + Testing Library, 22 tests)**: scales and formatting, series shaping, the
+  SSE source with its polling fallback and reconnection, and rendering of tiles, charts, tooltip
+  and table.
 
 ## Project layout
 
 ```
 apps/            router, fake upstream and load generator executables (composition roots)
+                 and the small command-line library they share
 config/          example configurations
 dashboard/       React + Vite + TypeScript dashboard
 include/ir/      public headers, one folder per module
@@ -289,6 +307,8 @@ scripts/         demo launchers
   more link in the chain.
 - Only NVIDIA GPUs are read. ROCm SMI or Apple's IOReport would be additional `GpuTelemetry`
   strategies.
+- Every open stream (a completion or a dashboard tab) holds one of the 64 HTTP threads for as
+  long as it lasts; an event-driven server would lift that limit.
 - No authentication: bind it to localhost or put it behind a reverse proxy.
 
 ## License
