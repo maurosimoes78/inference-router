@@ -21,6 +21,7 @@ export function niceTicks(max: number, count = 4): number[] {
   const rough = max / count;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 5, 10].map((m) => m * magnitude).find((s) => s >= rough) ?? 10 * magnitude;
+  if (!(step > 0)) return [0, max];  // subnormal maxima underflow to a zero step
   const ticks: number[] = [];
   for (let v = 0; v < max + step * 0.5; v += step) ticks.push(Number(v.toPrecision(12)));
   if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);

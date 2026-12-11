@@ -22,6 +22,7 @@ describe("niceTicks", () => {
 
   it("handles empty data", () => {
     expect(niceTicks(0)).toEqual([0, 1]);
+    expect(niceTicks(5e-324)).toEqual([0, 5e-324]);
   });
 });
 
