@@ -19,7 +19,7 @@ struct RoutingContext {
 struct RouteDecision {
   Tier tier = Tier::Light;
   std::string reason;
-  std::optional<std::string> pinned_backend;
+  std::optional<std::string> pinned_backend;  // backend name or upstream model id
 };
 
 // Chain of Responsibility: each policy either decides or hands the request to

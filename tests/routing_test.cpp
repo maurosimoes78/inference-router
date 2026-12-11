@@ -60,6 +60,28 @@ TEST(BackendRegistry, RoundRobinsWithinTierAndFallsBackWhenTierIsMissing) {
   EXPECT_EQ(registry.pick(Tier::Heavy).name, "a");
 }
 
+TEST(BackendRegistry, KeepsAnIndependentRotationPerTier) {
+  const BackendRegistry registry({{"l1", Tier::Light, "http://a", "m"},
+                                  {"l2", Tier::Light, "http://b", "m"},
+                                  {"h1", Tier::Heavy, "http://c", "m"}});
+  std::vector<std::string> light;
+  for (int i = 0; i < 4; ++i) {
+    light.push_back(registry.pick(Tier::Light).name);
+    (void)registry.pick(Tier::Heavy);  // interleaved traffic must not skew the light rotation
+  }
+  EXPECT_EQ(light, (std::vector<std::string>{"l1", "l2", "l1", "l2"}));
+}
+
+TEST(BackendRegistry, PinnedModelRotatesAcrossReplicas) {
+  const BackendRegistry registry({{"a", Tier::Heavy, "http://a", "qwen"},
+                                  {"b", Tier::Heavy, "http://b", "qwen"},
+                                  {"c", Tier::Light, "http://c", "tiny"}});
+  EXPECT_EQ(registry.pick_pinned("qwen")->name, "a");
+  EXPECT_EQ(registry.pick_pinned("qwen")->name, "b");
+  EXPECT_EQ(registry.pick_pinned("c")->name, "c");
+  EXPECT_FALSE(registry.pick_pinned("missing"));
+}
+
 TEST(PolicyChain, PinnedModelWinsOverComplexity) {
   const auto chain = build_policy_chain(RoutingConfig{}, two_tiers());
   const auto request = user_prompt("hi", "big");

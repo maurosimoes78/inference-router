@@ -21,8 +21,24 @@ Backend BackendRegistry::pick(Tier tier) const {
     if (backend.tier == tier) candidates.push_back(&backend);
   }
   if (candidates.empty()) return backends_.front();
-  const auto slot = cursor_.fetch_add(1, std::memory_order_relaxed) % candidates.size();
+  auto& cursor = cursors_[static_cast<std::size_t>(tier)];
+  const auto slot = cursor.fetch_add(1, std::memory_order_relaxed) % candidates.size();
   return *candidates[slot];
+}
+
+std::optional<Backend> BackendRegistry::pick_pinned(std::string_view name_or_model) const {
+  std::vector<const Backend*> replicas;
+  for (const auto& backend : backends_) {
+    if (backend.name == name_or_model) return backend;
+    if (backend.model == name_or_model) replicas.push_back(&backend);
+  }
+  if (replicas.empty()) return std::nullopt;
+  const std::lock_guard lock(model_mutex_);
+  auto cursor = model_cursors_.find(name_or_model);
+  if (cursor == model_cursors_.end()) {
+    cursor = model_cursors_.emplace(std::string(name_or_model), 0).first;
+  }
+  return *replicas[cursor->second++ % replicas.size()];
 }
 
 }  // namespace ir

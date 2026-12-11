@@ -23,7 +23,7 @@ RoutedRequest Router::route(const ChatRequest& request) const {
   RouteDecision decision = chain_->route(context);
 
   std::optional<Backend> backend;
-  if (decision.pinned_backend) backend = registry_->find(*decision.pinned_backend);
+  if (decision.pinned_backend) backend = registry_->pick_pinned(*decision.pinned_backend);
   if (!backend) backend = registry_->pick(decision.tier);
 
   return RoutedRequest{*backend, std::move(decision), complexity};

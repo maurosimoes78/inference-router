@@ -33,7 +33,7 @@ std::optional<RouteDecision> PinnedModelPolicy::handle(const RoutingContext& con
   const auto& model = context.request.model;
   if (model.empty() || model == "auto") return std::nullopt;
   if (auto backend = registry_->find(model)) {
-    return RouteDecision{backend->tier, "pinned", backend->name};
+    return RouteDecision{backend->tier, "pinned", model};
   }
   return std::nullopt;
 }
