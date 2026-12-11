@@ -31,8 +31,29 @@ inline nlohmann::json parse_body(const httplib::Request& request, httplib::Respo
   return body;
 }
 
-inline void reply_health(httplib::Response& response) {
-  reply_json(response, {{"status", "ok"}});
+// OpenAI model list wrapper and one entry of it.
+inline nlohmann::json model_entry(const std::string& id) {
+  return {{"id", id}, {"object", "model"}};
+}
+
+inline nlohmann::json model_list(nlohmann::json data) {
+  return {{"object", "list"}, {"data", std::move(data)}};
+}
+
+// Registers both OpenAI completion endpoints and the health check, so every
+// server built on this library exposes them the same way. `complete` is
+// called with the endpoint's ApiKind.
+template <typename Handler>
+void register_openai_routes(httplib::Server& server, Handler complete) {
+  for (const auto kind : {ApiKind::ChatCompletions, ApiKind::Completions}) {
+    server.Post(std::string(upstream_path(kind)),
+                [complete, kind](const httplib::Request& req, httplib::Response& res) {
+                  complete(req, res, kind);
+                });
+  }
+  server.Get(kHealthPath, [](const httplib::Request&, httplib::Response& res) {
+    reply_json(res, {{"status", "ok"}});
+  });
 }
 
 // Headers and body of a server-sent event stream produced by `provider`.

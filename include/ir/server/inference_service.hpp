@@ -28,7 +28,8 @@ class InferenceService {
                    std::shared_ptr<const MetricsHub> hub);
 
   // Throws std::invalid_argument for malformed requests.
-  [[nodiscard]] PreparedRequest prepare(const nlohmann::json& body, ApiKind kind) const;
+  // Takes the body by value: it is rewritten in place, never copied.
+  [[nodiscard]] PreparedRequest prepare(nlohmann::json body, ApiKind kind) const;
 
   [[nodiscard]] UpstreamResponse execute(const PreparedRequest& request);
 

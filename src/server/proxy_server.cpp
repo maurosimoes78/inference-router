@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "ir/metrics/exporters.hpp"
+#include "ir/server/api_paths.hpp"
 #include "net/background_listener.hpp"
 #include "net/http_replies.hpp"
 
@@ -79,30 +80,25 @@ struct ProxyServer::Impl {
   }
 
   void register_routes() {
-    server.Post(std::string(upstream_path(ApiKind::ChatCompletions)), [this](const httplib::Request& req, httplib::Response& res) {
-      proxy(req, res, ApiKind::ChatCompletions);
-    });
-    server.Post(std::string(upstream_path(ApiKind::Completions)), [this](const httplib::Request& req, httplib::Response& res) {
-      proxy(req, res, ApiKind::Completions);
-    });
+    net::register_openai_routes(
+        server, [this](const httplib::Request& req, httplib::Response& res, ApiKind kind) {
+          proxy(req, res, kind);
+        });
     server.Get(std::string(kModelsPath), [this](const httplib::Request&, httplib::Response& res) {
       net::reply_json(res, models());
     });
-    server.Get(net::kHealthPath, [](const httplib::Request&, httplib::Response& res) {
-      net::reply_health(res);
-    });
-    server.Get("/api/backends", [this](const httplib::Request&, httplib::Response& res) {
+    server.Get(std::string(kApiBackendsPath), [this](const httplib::Request&, httplib::Response& res) {
       allow_cross_origin(res);
       net::reply_json(res, backends());
     });
-    server.Get("/api/metrics", [this](const httplib::Request&, httplib::Response& res) {
+    server.Get(std::string(kApiMetricsPath), [this](const httplib::Request&, httplib::Response& res) {
       allow_cross_origin(res);
       net::reply_json(res, to_json(metrics->snapshot()));
     });
-    server.Get("/metrics", [this](const httplib::Request&, httplib::Response& res) {
+    server.Get(std::string(kPrometheusPath), [this](const httplib::Request&, httplib::Response& res) {
       res.set_content(to_prometheus(metrics->snapshot()), "text/plain; version=0.0.4");
     });
-    server.Get("/api/events", [this](const httplib::Request&, httplib::Response& res) {
+    server.Get(std::string(kApiEventsPath), [this](const httplib::Request&, httplib::Response& res) {
       allow_cross_origin(res);
       net::reply_event_stream(res, [this](std::size_t, httplib::DataSink& sink) {
         return stream_events(sink);
@@ -128,12 +124,12 @@ struct ProxyServer::Impl {
   void proxy(const httplib::Request& req, httplib::Response& res, ApiKind kind) {
     // Refuse new work while stopping: the stream body would never be sent.
     if (stopping.load()) return net::reply_error(res, 503, "router is shutting down", net::kServerError);
-    const auto body = net::parse_body(req, res);
+    auto body = net::parse_body(req, res);
     if (body.is_discarded()) return;
 
     std::shared_ptr<const PreparedRequest> prepared;
     try {
-      prepared = std::make_shared<const PreparedRequest>(service->prepare(body, kind));
+      prepared = std::make_shared<const PreparedRequest>(service->prepare(std::move(body), kind));
     } catch (const std::invalid_argument& error) {
       return net::reply_error(res, 400, error.what(), net::kInvalidRequestError);
     }
@@ -207,15 +203,17 @@ struct ProxyServer::Impl {
   // OpenAI model list: "auto" plus one entry per backend.
   [[nodiscard]] json models() const {
     const auto entry = [](const std::string& id) {
-      return json{{"id", id}, {"object", "model"}, {"owned_by", "inference-router"}};
+      auto model = net::model_entry(id);
+      model["owned_by"] = "inference-router";
+      return model;
     };
-    json data = json::array({entry("auto")});
+    json data = json::array({entry(std::string(kAutoModel))});
     for (const auto& backend : registry->all()) {
       auto model = entry(backend.name);
       model["backend"] = describe(backend);
       data.push_back(std::move(model));
     }
-    return {{"object", "list"}, {"data", data}};
+    return net::model_list(std::move(data));
   }
 
   [[nodiscard]] json backends() const {

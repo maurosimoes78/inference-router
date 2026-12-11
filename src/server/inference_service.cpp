@@ -49,13 +49,11 @@ InferenceService::InferenceService(std::shared_ptr<const Router> router,
   }
 }
 
-PreparedRequest InferenceService::prepare(const nlohmann::json& body, ApiKind kind) const {
+PreparedRequest InferenceService::prepare(nlohmann::json body, ApiKind kind) const {
   const ChatRequest request = parse_request(body, kind);
   PreparedRequest prepared{router_->route(request), kind, request.stream, {}};
-
-  nlohmann::json forwarded = body;
-  forwarded["model"] = prepared.route.backend.model;
-  prepared.upstream_body = forwarded.dump();
+  body["model"] = prepared.route.backend.model;
+  prepared.upstream_body = body.dump();
   return prepared;
 }
 
