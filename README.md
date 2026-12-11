@@ -267,7 +267,8 @@ and a new estimator is one class plus one line in `make_estimator`.
 | GET | `/healthz` | liveness |
 
 Errors follow the OpenAI shape: `400 invalid_request_error` for malformed bodies and
-`502 upstream_error` when a backend is unreachable. On streamed requests any upstream failure is
+`502 upstream_error` when a backend is unreachable. Bodies larger than 16 MiB or nested deeper
+than 64 levels are refused before parsing, and new requests get `503` while the router stops. On streamed requests any upstream failure is
 reported as a final SSE event carrying the same error object.
 
 `ir_tokens_per_second` and the dashboard's speed mix two views on purpose: streamed requests report
@@ -286,7 +287,7 @@ response carries no timing for individual tokens.
 
 ## Testing
 
-- **C++ (GoogleTest, 112 tests)**: estimators, every policy and the chain order, the registry,
+- **C++ (GoogleTest, 116 tests)**: estimators, every policy and the chain order, the registry,
   the aggregator and both exporters, the NVML adapter against a fake driver table, the simulated
   GPUs, the sampler thread, SSE token metering across arbitrary chunk splits (bursts, reasoning
   and tool-call deltas, decode speed), configuration validation, the application service with an
@@ -295,7 +296,7 @@ response carries no timing for individual tokens.
   Prometheus and the event stream).
 - **NVML on hardware**: `NvmlLive.ReadsRealDeviceWhenAvailable` reads the real driver when
   present and is skipped otherwise, so CI stays green on runners without a GPU.
-- **Dashboard (Vitest + Testing Library, 25 tests)**: scales and formatting, series shaping, the
+- **Dashboard (Vitest + Testing Library, 26 tests)**: scales and formatting, series shaping, the
   SSE source with its polling fallback (stream failed or silent), reconnection and aborts, and rendering of tiles, charts, tooltip
   and table.
 
