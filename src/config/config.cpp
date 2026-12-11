@@ -16,13 +16,18 @@ namespace {
 
 using nlohmann::json;
 
+// "section.key", or just "key" at the top level.
+std::string field(const std::string& where, const char* key) {
+  return where.empty() ? std::string(key) : where + "." + key;
+}
+
 template <typename T>
 T read(const json& object, const char* key, T fallback, const std::string& where) {
   if (!object.contains(key)) return fallback;
   try {
     return object.at(key).get<T>();
   } catch (const json::exception&) {
-    throw ConfigError(where + "." + key + " has the wrong type");
+    throw ConfigError(field(where, key) + " has the wrong type");
   }
 }
 
@@ -32,13 +37,13 @@ long long read_integer(const json& object, const char* key, long long fallback, 
                        long long max, const std::string& where) {
   if (!object.contains(key)) return fallback;
   const auto& value = object.at(key);
-  if (!value.is_number_integer()) throw ConfigError(where + "." + key + " must be an integer");
+  if (!value.is_number_integer()) throw ConfigError(field(where, key) + " must be an integer");
   if (value.is_number_unsigned() && value.get<unsigned long long>() >
                                         static_cast<unsigned long long>(max)) {
-    throw ConfigError(where + "." + key + " is out of range");
+    throw ConfigError(field(where, key) + " is out of range");
   }
   const auto number = value.get<long long>();
-  if (number < min || number > max) throw ConfigError(where + "." + key + " is out of range");
+  if (number < min || number > max) throw ConfigError(field(where, key) + " is out of range");
   return number;
 }
 
@@ -65,7 +70,7 @@ Backend parse_backend(const json& entry, std::size_t index) {
   // trailing "/" is dropped and anything else the HTTP client cannot parse
   // is rejected here rather than failing on every request.
   while (backend.base_url.size() > 1 && backend.base_url.back() == '/') backend.base_url.pop_back();
-  static const std::regex kUrl(R"(http://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?)");
+  static const std::regex kUrl(R"(http://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:([0-9]{1,5}))?)");
   std::smatch match;
   if (!std::regex_match(backend.base_url, match, kUrl)) {
     throw ConfigError(where + ".url must be http://host[:port] without a path (drop \"/v1\")");
@@ -123,13 +128,13 @@ Config parse_config(const json& document) {
     throw ConfigError(std::string("routing.estimator: ") + error.what());
   }
   const auto& pressure = section(routing, "gpu_pressure");
-  r.gpu_pressure_enabled = read<bool>(pressure, "enabled", r.gpu_pressure_enabled, "gpu_pressure");
-  r.max_vram_ratio = read<double>(pressure, "max_vram_ratio", r.max_vram_ratio, "gpu_pressure");
+  r.gpu_pressure_enabled = read<bool>(pressure, "enabled", r.gpu_pressure_enabled, "routing.gpu_pressure");
+  r.max_vram_ratio = read<double>(pressure, "max_vram_ratio", r.max_vram_ratio, "routing.gpu_pressure");
   if (r.max_vram_ratio <= 0.0 || r.max_vram_ratio > 1.0) {
-    throw ConfigError("gpu_pressure.max_vram_ratio must be within (0, 1]");
+    throw ConfigError("routing.gpu_pressure.max_vram_ratio must be within (0, 1]");
   }
   r.max_temperature_c = static_cast<unsigned>(
-      read_integer(pressure, "max_temperature_c", r.max_temperature_c, 1, 150, "gpu_pressure"));
+      read_integer(pressure, "max_temperature_c", r.max_temperature_c, 1, 150, "routing.gpu_pressure"));
 
   const auto& telemetry = section(document, "telemetry");
   config.telemetry_mode = read<std::string>(telemetry, "mode", config.telemetry_mode, "telemetry");
@@ -143,7 +148,7 @@ Config parse_config(const json& document) {
   config.connect_timeout = millis(upstream, "connect_timeout_ms", config.connect_timeout, "upstream");
   config.read_timeout = millis(upstream, "read_timeout_ms", config.read_timeout, "upstream");
 
-  config.dashboard_dir = read<std::string>(document, "dashboard_dir", "", "config");
+  config.dashboard_dir = read<std::string>(document, "dashboard_dir", "", "");
   return config;
 }
 

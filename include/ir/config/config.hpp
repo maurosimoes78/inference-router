@@ -8,10 +8,11 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include "ir/complexity/heuristic_estimator.hpp"
 #include "ir/domain/backend.hpp"
 #include "ir/routing/backend_registry.hpp"
 #include "ir/routing/routing_policy.hpp"
-#include "ir/upstream/httplib_upstream.hpp"
+#include "ir/upstream/upstream_client.hpp"
 
 namespace ir {
 
@@ -21,7 +22,7 @@ class ConfigError : public std::runtime_error {
 };
 
 struct RoutingConfig {
-  std::string estimator = "heuristic";
+  std::string estimator = std::string(HeuristicEstimator::kName);
   double complexity_threshold = 0.30;
   bool gpu_pressure_enabled = true;
   double max_vram_ratio = 0.92;
@@ -35,8 +36,8 @@ struct Config {
   RoutingConfig routing;
   std::string telemetry_mode = "auto";
   std::chrono::milliseconds telemetry_interval{1000};
-  std::chrono::milliseconds connect_timeout = HttplibUpstream::Timeouts{}.connect;
-  std::chrono::milliseconds read_timeout = HttplibUpstream::Timeouts{}.read;
+  std::chrono::milliseconds connect_timeout = UpstreamTimeouts{}.connect;
+  std::chrono::milliseconds read_timeout = UpstreamTimeouts{}.read;
   std::string dashboard_dir;
 };
 
