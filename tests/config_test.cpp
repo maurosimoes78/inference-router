@@ -84,6 +84,7 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidCase{"url empty host", R"({"backends":[{"name":"a","tier":"light","url":"http://"}]})"},
         InvalidCase{"url bad port", R"({"backends":[{"name":"a","tier":"light","url":"http://h:abc"}]})"},
         InvalidCase{"url huge port", R"({"backends":[{"name":"a","tier":"light","url":"http://h:99999"}]})"},
+        InvalidCase{"url mapped ipv4", R"({"backends":[{"name":"a","tier":"light","url":"http://[::ffff:127.0.0.1]:9"}]})"},
         InvalidCase{"url query", R"({"backends":[{"name":"a","tier":"light","url":"http://h?x"}]})"},
         InvalidCase{"url userinfo", R"({"backends":[{"name":"a","tier":"light","url":"http://u@h"}]})"},
         InvalidCase{"float port", R"({"listen":{"port":80.5}})"},
@@ -131,6 +132,19 @@ TEST(Config, AcceptsHostPortAndBracketedIpv6) {
   document["backends"][0]["url"] = "http://[::1]:8081";
   document["backends"][1]["url"] = "http://gpu-box.local";
   EXPECT_NO_THROW(parse_config(document));
+}
+
+TEST(Config, ErrorsNameTheFullField) {
+  auto document = minimal();
+  document["routing"] = {{"gpu_pressure", {{"max_temperature_c", 1.5}}}};
+  try {
+    (void)parse_config(document);
+    FAIL() << "expected ConfigError";
+  } catch (const ConfigError& error) {
+    EXPECT_NE(std::string(error.what()).find("routing.gpu_pressure.max_temperature_c"),
+              std::string::npos)
+        << error.what();
+  }
 }
 
 TEST(Config, LoadReportsMissingFile) {

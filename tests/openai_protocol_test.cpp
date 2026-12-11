@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include <nlohmann/json.hpp>
 
 #include "ir/upstream/openai_protocol.hpp"
@@ -103,6 +105,24 @@ TEST(TokenMeter, RecordsTimeOfFirstContent) {
   meter.feed(test::content_delta("x"), t0 + std::chrono::seconds(1));
   meter.feed(test::content_delta("y"), t0 + std::chrono::seconds(2));
   EXPECT_EQ(*meter.first_token_at(), t0 + std::chrono::seconds(1));
+}
+
+TEST(ParseRequest, ClampsHugeTokenLimits) {
+  const auto huge = parse_request(
+      json::parse(R"({"messages":[{"role":"user","content":"x"}],"max_tokens":4294967296})"),
+      ApiKind::ChatCompletions);
+  EXPECT_EQ(huge.max_tokens, std::numeric_limits<int>::max());
+  const auto negative = parse_request(
+      json::parse(R"({"messages":[{"role":"user","content":"x"}],"max_tokens":-5})"),
+      ApiKind::ChatCompletions);
+  EXPECT_EQ(negative.max_tokens, 0);
+}
+
+TEST(NestingExceeds, CountsBracketsOutsideStrings) {
+  EXPECT_FALSE(nesting_exceeds(R"({"a":[[1]]})", 3));
+  EXPECT_TRUE(nesting_exceeds(R"({"a":[[[1]]]})", 3));
+  EXPECT_FALSE(nesting_exceeds(R"({"a":"[[[[[["]]]]"})", 1));
+  EXPECT_TRUE(nesting_exceeds(std::string(100000, '[') + std::string(100000, ']'), kMaxJsonDepth));
 }
 
 TEST(ParseRequest, WrongJsonTypesAreInvalidArguments) {

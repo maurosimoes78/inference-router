@@ -153,6 +153,10 @@ TEST_F(RouterEndToEnd, InvalidJsonIsBadRequest) {
   const auto wrong_type = post(R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})");
   ASSERT_TRUE(wrong_type);
   EXPECT_EQ(wrong_type->status, 400);
+  const auto deep = post(R"({"messages":[{"role":"user","content":"x"}],"pad":)" +
+                         std::string(100000, '[') + std::string(100000, ']') + "}");
+  ASSERT_TRUE(deep);
+  EXPECT_EQ(deep->status, 400);
   const auto missing = post("{}");
   ASSERT_TRUE(missing);
   EXPECT_EQ(missing->status, 400);
