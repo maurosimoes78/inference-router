@@ -5,7 +5,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ir/complexity/complexity_estimator.hpp"
 #include "ir/routing/policies.hpp"
+#include "ir/telemetry/telemetry_factory.hpp"
 
 namespace ir {
 namespace {
@@ -40,8 +42,9 @@ Backend parse_backend(const json& entry, std::size_t index) {
   const auto tier = tier_from_string(read<std::string>(entry, "tier", "", where));
 
   if (backend.name.empty()) throw ConfigError(where + ".name is required");
-  if (backend.base_url.rfind("http://", 0) != 0 && backend.base_url.rfind("https://", 0) != 0) {
-    throw ConfigError(where + ".url must start with http:// or https://");
+  // Built without TLS: local inference servers speak plain HTTP.
+  if (backend.base_url.rfind("http://", 0) != 0) {
+    throw ConfigError(where + ".url must start with http://");
   }
   if (!tier) throw ConfigError(where + ".tier must be \"light\" or \"heavy\"");
   backend.tier = *tier;
@@ -87,14 +90,29 @@ Config parse_config(const json& document) {
   if (r.complexity_threshold < 0.0 || r.complexity_threshold > 1.0) {
     throw ConfigError("routing.complexity_threshold must be within [0, 1]");
   }
+  try {
+    (void)make_estimator(r.estimator);
+  } catch (const std::invalid_argument& error) {
+    throw ConfigError(std::string("routing.estimator: ") + error.what());
+  }
   const auto& pressure = section(routing, "gpu_pressure");
   r.gpu_pressure_enabled = read<bool>(pressure, "enabled", r.gpu_pressure_enabled, "gpu_pressure");
   r.max_vram_ratio = read<double>(pressure, "max_vram_ratio", r.max_vram_ratio, "gpu_pressure");
-  r.max_temperature_c =
-      read<unsigned>(pressure, "max_temperature_c", r.max_temperature_c, "gpu_pressure");
+  if (r.max_vram_ratio <= 0.0 || r.max_vram_ratio > 1.0) {
+    throw ConfigError("gpu_pressure.max_vram_ratio must be within (0, 1]");
+  }
+  const int temperature = read<int>(pressure, "max_temperature_c",
+                                    static_cast<int>(r.max_temperature_c), "gpu_pressure");
+  if (temperature <= 0 || temperature > 150) {
+    throw ConfigError("gpu_pressure.max_temperature_c must be within (0, 150]");
+  }
+  r.max_temperature_c = static_cast<unsigned>(temperature);
 
   const auto& telemetry = section(document, "telemetry");
   config.telemetry_mode = read<std::string>(telemetry, "mode", config.telemetry_mode, "telemetry");
+  if (!is_telemetry_mode(config.telemetry_mode)) {
+    throw ConfigError("telemetry.mode must be auto, nvml, mock, mock-stress or none");
+  }
   config.telemetry_interval =
       millis(telemetry, "interval_ms", config.telemetry_interval, "telemetry");
 
