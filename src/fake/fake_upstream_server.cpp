@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <condition_variable>
-#include <mutex>
 #include <cmath>
 #include <stdexcept>
 
@@ -15,6 +13,7 @@
 #include "ir/domain/epoch.hpp"
 #include "ir/upstream/openai_protocol.hpp"
 #include "net/background_listener.hpp"
+#include "net/stop_signal.hpp"
 #include "net/http_replies.hpp"
 
 namespace ir {
@@ -41,12 +40,10 @@ std::string token_at(int index) {
 struct FakeUpstreamServer::Impl {
   Options options;
   httplib::Server server;
-  std::atomic<bool> stopping{false};
   std::atomic<unsigned long long> served{0};
-  mutable std::mutex mutex;
-  mutable std::condition_variable wake;
+  net::StopSignal stop;
   // Declared last: it is stopped before the members it signals go away.
-  net::BackgroundListener listener{server, kThreads, [this](bool value) { set_stopping(value); }};
+  net::BackgroundListener listener{server, kThreads, [this](bool value) { stop.set(value); }};
 
   explicit Impl(Options opts) : options(std::move(opts)) {
     if (!std::isfinite(options.tokens_per_second) || options.tokens_per_second < kMinTokensPerSecond) {
@@ -62,14 +59,6 @@ struct FakeUpstreamServer::Impl {
     });
   }
 
-  void set_stopping(bool value) {
-    {
-      const std::lock_guard lock(mutex);
-      stopping = value;
-    }
-    wake.notify_all();
-  }
-
   [[nodiscard]] duration<double> token_period() const {
     return duration<double>(1.0 / options.tokens_per_second);
   }
@@ -77,9 +66,7 @@ struct FakeUpstreamServer::Impl {
   // Sleeps for `span` unless the server stops first; returns false then.
   [[nodiscard]] bool pause(duration<double> span) const {
     const auto capped = std::min(span, duration<double>(kLongestPause));
-    std::unique_lock lock(mutex);
-    return !wake.wait_for(lock, std::chrono::duration_cast<std::chrono::microseconds>(capped),
-                          [this] { return stopping.load(); });
+    return !stop.wait_for(std::chrono::duration_cast<std::chrono::microseconds>(capped));
   }
 
   [[nodiscard]] json choice(bool chat, const std::string& text, const char* finish,
@@ -116,7 +103,7 @@ struct FakeUpstreamServer::Impl {
     try {
       request = parse_request(body, chat ? ApiKind::ChatCompletions : ApiKind::Completions);
     } catch (const std::invalid_argument& error) {
-      return net::reply_error(res, 400, error.what(), net::kInvalidRequestError);
+      return net::reply_error(res, 400, error.what(), wire::kInvalidRequestError);
     }
     ++served;
     const int tokens =
@@ -125,7 +112,7 @@ struct FakeUpstreamServer::Impl {
 
     if (!request.stream) {
       if (!pause(options.first_token_delay + token_period() * tokens)) {
-        return net::reply_error(res, 503, "server is stopping", net::kServerError);
+        return net::reply_error(res, 503, "server is stopping", wire::kServerError);
       }
       std::string text;
       for (int i = 0; i < tokens; ++i) text += token_at(i);
@@ -153,7 +140,7 @@ struct FakeUpstreamServer::Impl {
   bool stream_tokens(httplib::DataSink& sink, bool chat, int tokens, int prompt,
                      bool include_usage) const {
     const auto send = [&sink](std::string_view data) {
-      const auto frame = net::sse_frame(data);
+      const auto frame = wire::sse_frame(data);
       return sink.write(frame.data(), frame.size());
     };
     if (!pause(options.first_token_delay)) return false;
@@ -161,16 +148,16 @@ struct FakeUpstreamServer::Impl {
       if (i > 0 && !pause(token_period())) return false;
       json chunk = envelope(chat, true);
       chunk["choices"] = json::array({choice(chat, token_at(i), nullptr, true)});
-      if (!send(net::to_text(chunk))) return false;
+      if (!send(wire::to_text(chunk))) return false;
     }
     json last = envelope(chat, true);
     last["choices"] = json::array({choice(chat, "", "length", true)});
-    send(net::to_text(last));
+    send(wire::to_text(last));
     if (include_usage) {
       json tail = envelope(chat, true);
       tail["choices"] = json::array();
       tail["usage"] = usage(prompt, tokens);
-      send(net::to_text(tail));
+      send(wire::to_text(tail));
     }
     send(kStreamDone);
     sink.done();
