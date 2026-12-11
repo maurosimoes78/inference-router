@@ -200,6 +200,22 @@ TEST(WireFormat, FindsCompleteEventsWithAnyLineEnding) {
   EXPECT_EQ(wire::complete_events_length("data: a\n"), 0U);
 }
 
+TEST(TokenMeter, AcceptsEveryLineEndingEvenWhenSplit) {
+  for (const std::string ending : {"\n", "\r\n", "\r"}) {
+    const std::string stream = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}" + ending + ending +
+                               "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}" + ending + ending +
+                               "data: [DONE]" + ending + ending;
+    for (std::size_t split = 1; split < stream.size(); ++split) {
+      TokenMeter meter;
+      meter.feed(std::string_view(stream).substr(0, split));
+      meter.feed(std::string_view(stream).substr(split));
+      meter.finish();
+      EXPECT_EQ(meter.tokens(), 2U) << "ending " << ending.size() << " split " << split;
+      EXPECT_TRUE(meter.done());
+    }
+  }
+}
+
 TEST(TokenMeter, IgnoresGarbage) {
   TokenMeter meter;
   meter.feed("data: not json\n\nevent: ping\n\ndata: {\"choices\":\"x\"}\n\n");

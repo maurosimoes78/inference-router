@@ -187,19 +187,26 @@ std::uint64_t completion_tokens(const json& response) {
 
 void TokenMeter::feed(std::string_view chunk, Clock::time_point now) {
   if (dropping_line_) {  // skip the rest of an oversized line
-    const auto newline = chunk.find('\n');
-    if (newline == std::string_view::npos) return;
-    chunk.remove_prefix(newline + 1);
+    const auto end = chunk.find_first_of("\r\n");
+    if (end == std::string_view::npos) return;
+    chunk.remove_prefix(end);  // the terminator ends the dropped (now empty) line
     dropping_line_ = false;
   }
-  // The buffered tail has no newline, so only the new bytes need scanning.
-  const std::size_t scanned = buffer_.size();
+  // SSE lines end with "\n", "\r\n" or "\r". The buffered tail holds no line
+  // end, except a final "\r" kept back in case "\n" opens the next read.
+  std::size_t pos = buffer_.size();
+  if (pos > 0 && buffer_.back() == '\r') --pos;
   buffer_.append(chunk);
   std::size_t start = 0;
-  for (auto end = buffer_.find('\n', scanned); end != std::string::npos;
-       end = buffer_.find('\n', start)) {
-    consume_line(trim_cr(std::string_view(buffer_).substr(start, end - start)), now);
-    start = end + 1;
+  for (auto end = buffer_.find_first_of("\r\n", pos); end != std::string::npos;
+       end = buffer_.find_first_of("\r\n", pos)) {
+    std::size_t next = end + 1;
+    if (buffer_[end] == '\r') {
+      if (next == buffer_.size()) break;  // wait for the next read
+      if (buffer_[next] == '\n') ++next;
+    }
+    consume_line(std::string_view(buffer_).substr(start, end - start), now);
+    start = pos = next;
   }
   buffer_.erase(0, start);
   if (buffer_.size() > kMaxLineBytes) {
