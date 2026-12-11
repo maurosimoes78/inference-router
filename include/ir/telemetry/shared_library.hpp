@@ -4,7 +4,7 @@
 
 namespace ir {
 
-// RAII wrapper over LoadLibrary/dlopen; Adapter that hides the platform API.
+// RAII wrapper over LoadLibrary/dlopen that hides the platform API.
 class SharedLibrary {
  public:
   // Returns an unloaded library (loaded() == false) when the file is missing.

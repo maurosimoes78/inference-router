@@ -14,7 +14,7 @@ namespace ir {
 inline constexpr std::array<std::string_view, 5> kTelemetryModes = {"auto", "nvml", "mock",
                                                                     "mock-stress", "none"};
 
-// Factory Method for the telemetry strategy:
+// Simple Factory for the telemetry strategy:
 //   "nvml" -> NVML or throw, "mock" -> simulator, "mock-stress" -> simulator
 //   that crosses the pressure limits, "none" -> Null Object,
 //   "auto" -> NVML when available, otherwise the simulator (logged to `log`).

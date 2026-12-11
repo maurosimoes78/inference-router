@@ -10,11 +10,11 @@ GpuSample NullTelemetry::sample() {
   return GpuSample{std::chrono::system_clock::now(), std::string(name()), {}};
 }
 
-MockTelemetry::MockTelemetry() : MockTelemetry(Profile{}) {}
+SimulatedTelemetry::SimulatedTelemetry() : SimulatedTelemetry(Profile{}) {}
 
-MockTelemetry::MockTelemetry(Profile profile) : profile_(profile) {}
+SimulatedTelemetry::SimulatedTelemetry(Profile profile) : profile_(profile) {}
 
-GpuSample MockTelemetry::sample() {
+GpuSample SimulatedTelemetry::sample() {
   const double t = static_cast<double>(tick_++);
   const double memory_ratio =
       std::clamp(profile_.base_memory_ratio + profile_.memory_swing * std::sin(t / 15.0), 0.0, 1.0);

@@ -16,7 +16,7 @@ class NullTelemetry final : public GpuTelemetry {
 
 // Deterministic simulated GPU, so the dashboard and the GPU-pressure policy
 // can be exercised on machines without an NVIDIA card.
-class MockTelemetry final : public GpuTelemetry {
+class SimulatedTelemetry final : public GpuTelemetry {
  public:
   struct Profile {
     std::string_view device_name = "Simulated GPU";
@@ -32,8 +32,8 @@ class MockTelemetry final : public GpuTelemetry {
     static Profile stressed() { return {"Simulated GPU (stressed)", 16ULL << 30, 0.80, 0.18, 70, 22, 150.0}; }
   };
 
-  MockTelemetry();
-  explicit MockTelemetry(Profile profile);
+  SimulatedTelemetry();
+  explicit SimulatedTelemetry(Profile profile);
 
   [[nodiscard]] GpuSample sample() override;
   [[nodiscard]] std::string_view name() const noexcept override { return "mock"; }

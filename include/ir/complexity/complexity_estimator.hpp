@@ -18,7 +18,7 @@ class ComplexityEstimator {
   [[nodiscard]] virtual std::string_view name() const noexcept = 0;
 };
 
-// Factory Method: builds an estimator from its configuration name
+// Simple Factory: builds an estimator from its configuration name
 // ("heuristic" or "length"). Throws std::invalid_argument for unknown names.
 std::unique_ptr<ComplexityEstimator> make_estimator(std::string_view name);
 
