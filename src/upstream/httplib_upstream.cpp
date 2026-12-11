@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <httplib.h>
 
 #include "ir/upstream/httplib_upstream.hpp"
@@ -14,6 +16,8 @@ httplib::Client make_client(const Backend& backend, const HttplibUpstream::Timeo
   client.set_keep_alive(false);
   return client;
 }
+
+constexpr std::size_t kMaxErrorBodyBytes = 64 * 1024;
 
 UpstreamResponse unreachable(const httplib::Result& result) {
   return UpstreamResponse{0, httplib::to_string(result.error()), wire::kTextType};
@@ -55,12 +59,19 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
                                                 std::uint64_t, std::uint64_t) {
     const std::string_view chunk(data, length);
     if (response.ok()) return sink(chunk);
-    response.body.append(chunk);
-    return true;
+    // An error body is only reported, so it is capped; past the cap the
+    // transfer is cut instead of buffering whatever the server sends.
+    const auto room = kMaxErrorBodyBytes - std::min(response.body.size(), kMaxErrorBodyBytes);
+    response.body.append(chunk.substr(0, room));
+    return chunk.size() <= room;
   };
 
   const auto result = client.send(request);
   // A read error after the headers is a truncated stream, not a success.
+  if (!result && result.error() == httplib::Error::Canceled && !response.ok() &&
+      response.status != 0) {
+    return response;  // the error body reached the cap; report what was kept
+  }
   if (!result && result.error() == httplib::Error::Canceled) {
     return UpstreamResponse{kClientClosedRequest, "client closed request", wire::kTextType};
   }
