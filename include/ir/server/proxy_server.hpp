@@ -7,12 +7,13 @@
 #include "ir/metrics/metrics_snapshot.hpp"
 #include "ir/routing/backend_registry.hpp"
 #include "ir/server/inference_service.hpp"
+#include "ir/server/server_defaults.hpp"
 
 namespace ir {
 
 struct ServerOptions {
-  std::string host = "127.0.0.1";
-  int port = 8080;  // 0 picks a free port
+  std::string host = std::string(kDefaultListenHost);
+  int port = kDefaultListenPort;  // 0 picks a free port
   std::string dashboard_dir;  // served at "/" when set
   std::chrono::milliseconds event_interval{1000};
 };

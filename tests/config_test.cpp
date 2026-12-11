@@ -128,6 +128,16 @@ TEST(Config, OverridesGoThroughValidation) {
   EXPECT_THROW(override_setting(document, "telemetry", "mode", "mock"), ConfigError);
 }
 
+TEST(Config, AppliesCommandLineOverrides) {
+  auto document = minimal();
+  apply_overrides(document, {std::string("0.0.0.0"), 9200, std::string("mock"), std::nullopt});
+  const auto config = parse_config(document);
+  EXPECT_EQ(config.host, "0.0.0.0");
+  EXPECT_EQ(config.port, 9200);
+  EXPECT_EQ(config.telemetry_mode, "mock");
+  EXPECT_TRUE(config.dashboard_dir.empty());
+}
+
 TEST(Config, AcceptsHostPortAndBracketedIpv6) {
   auto document = minimal();
   document["backends"][0]["url"] = "http://[::1]:8081";

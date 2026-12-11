@@ -16,6 +16,14 @@ namespace {
 
 using nlohmann::json;
 
+// Keys shared by the parser and the command-line overrides.
+constexpr const char* kListen = "listen";
+constexpr const char* kHost = "host";
+constexpr const char* kPort = "port";
+constexpr const char* kTelemetry = "telemetry";
+constexpr const char* kMode = "mode";
+constexpr const char* kDashboardDir = "dashboard_dir";
+
 // "section.key", or just "key" at the top level.
 std::string field(std::string_view where, const char* key) {
   return where.empty() ? std::string(key) : std::string(where) + "." + key;
@@ -103,10 +111,10 @@ Config parse_config(const json& document) {
   if (!document.is_object()) throw ConfigError("configuration must be a JSON object");
   Config config;
 
-  const auto& listen = section(document, "listen");
-  config.host = read<std::string>(listen, "host", config.host, "listen");
+  const auto& listen = section(document, kListen);
+  config.host = read<std::string>(listen, kHost, config.host, kListen);
   if (config.host.empty()) throw ConfigError("listen.host must not be empty");
-  config.port = static_cast<int>(read_integer(listen, "port", config.port, 0, 65535, "listen"));
+  config.port = static_cast<int>(read_integer(listen, kPort, config.port, 0, 65535, kListen));
 
   if (!document.contains("backends") || !document["backends"].is_array() ||
       document["backends"].empty()) {
@@ -139,8 +147,8 @@ Config parse_config(const json& document) {
   r.max_temperature_c = static_cast<unsigned>(
       read_integer(pressure, "max_temperature_c", r.max_temperature_c, 1, 150, "routing.gpu_pressure"));
 
-  const auto& telemetry = section(document, "telemetry");
-  config.telemetry_mode = read<std::string>(telemetry, "mode", config.telemetry_mode, "telemetry");
+  const auto& telemetry = section(document, kTelemetry);
+  config.telemetry_mode = read<std::string>(telemetry, kMode, config.telemetry_mode, kTelemetry);
   if (!is_telemetry_mode(config.telemetry_mode)) {
     throw ConfigError("telemetry.mode must be one of: " + telemetry_modes_text(", "));
   }
@@ -151,7 +159,7 @@ Config parse_config(const json& document) {
   config.connect_timeout = millis(upstream, "connect_timeout_ms", config.connect_timeout, "upstream");
   config.read_timeout = millis(upstream, "read_timeout_ms", config.read_timeout, "upstream");
 
-  config.dashboard_dir = read<std::string>(document, "dashboard_dir", "", "");
+  config.dashboard_dir = read<std::string>(document, kDashboardDir, "", "");
   return config;
 }
 
@@ -164,6 +172,13 @@ json load_config_document(const std::string& path) {
 }
 
 Config load_config(const std::string& path) { return parse_config(load_config_document(path)); }
+
+void apply_overrides(json& document, const ConfigOverrides& overrides) {
+  if (overrides.host) override_setting(document, kListen, kHost, *overrides.host);
+  if (overrides.port) override_setting(document, kListen, kPort, *overrides.port);
+  if (overrides.telemetry_mode) override_setting(document, kTelemetry, kMode, *overrides.telemetry_mode);
+  if (overrides.dashboard_dir) override_setting(document, "", kDashboardDir, *overrides.dashboard_dir);
+}
 
 void override_setting(json& document, const char* section, const char* key, json value) {
   if (!document.is_object()) throw ConfigError("configuration must be a JSON object");

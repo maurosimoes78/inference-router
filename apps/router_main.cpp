@@ -10,6 +10,7 @@
 #include "shutdown_signal.hpp"
 #include "ir/complexity/estimator_factory.hpp"
 #include "ir/config/config.hpp"
+#include "ir/routing/policy_chain_factory.hpp"
 #include "ir/metrics/log_observer.hpp"
 #include "ir/metrics/metrics_hub.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
@@ -42,17 +43,15 @@ nlohmann::json default_document() {
     ]})");
 }
 
-// Command-line overrides are written into the document so they go through
-// the same validation as the file.
 ir::Config resolve_config(const CliArgs& args) {
   auto document = args.has("config") ? ir::load_config_document(args.get("config", ""))
                                      : default_document();
-  if (args.has("host")) ir::override_setting(document, "listen", "host", args.get("host", ""));
-  if (args.has("port")) ir::override_setting(document, "listen", "port", args.get_int("port", 0));
-  if (args.has("telemetry")) {
-    ir::override_setting(document, "telemetry", "mode", args.get("telemetry", ""));
-  }
-  if (args.has("dashboard")) ir::override_setting(document, "", "dashboard_dir", args.get("dashboard", ""));
+  ir::ConfigOverrides overrides;
+  if (args.has("host")) overrides.host = args.get("host", "");
+  if (args.has("port")) overrides.port = args.get_int("port", 0);
+  if (args.has("telemetry")) overrides.telemetry_mode = args.get("telemetry", "");
+  if (args.has("dashboard")) overrides.dashboard_dir = args.get("dashboard", "");
+  ir::apply_overrides(document, overrides);
   return ir::parse_config(document);
 }
 

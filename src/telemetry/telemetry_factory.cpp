@@ -28,11 +28,10 @@ struct Mode {
   std::unique_ptr<GpuTelemetry> (*make)(std::ostream& log);
 };
 
-constexpr std::string_view kAuto = "auto";
 constexpr std::string_view kStress = "mock-stress";
 
 constexpr Mode kModes[] = {
-    {kAuto, nvml_or_simulated},
+    {kDefaultTelemetryMode, nvml_or_simulated},
     {NvmlTelemetry::kName,
      [](std::ostream&) -> std::unique_ptr<GpuTelemetry> { return NvmlTelemetry::load(); }},
     {SimulatedTelemetry::kName,

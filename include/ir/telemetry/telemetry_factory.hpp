@@ -9,6 +9,9 @@
 
 namespace ir {
 
+// Mode used when the configuration names none.
+inline constexpr std::string_view kDefaultTelemetryMode = "auto";
+
 // Simple Factory for the telemetry strategy:
 //   "nvml" -> NVML or throw, "mock" -> simulator, "mock-stress" -> simulator
 //   that crosses the pressure limits, "none" -> Null Object,
