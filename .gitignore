@@ -1,0 +1,22 @@
+# Build trees
+build/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+
+# Dashboard
+dashboard/node_modules/
+dashboard/dist/
+dashboard/coverage/
+*.tsbuildinfo
+
+# Misc
+*.log
+.env
+.env.*
