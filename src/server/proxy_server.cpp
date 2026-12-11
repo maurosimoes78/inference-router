@@ -20,6 +20,9 @@ using nlohmann::json;
 // Every open stream (completions or dashboard events) holds one thread.
 constexpr std::size_t kThreads = 64;
 
+// Largest partial event held back while waiting for its blank line.
+constexpr std::size_t kMaxPendingBytes = 1u << 20;
+
 void set_route_headers(httplib::Response& response, const RoutedRequest& route) {
   char complexity[16];
   std::snprintf(complexity, sizeof complexity, "%.3f", route.complexity);
@@ -32,6 +35,7 @@ void set_route_headers(httplib::Response& response, const RoutedRequest& route) 
 std::string upstream_failure(const Backend& backend, const UpstreamResponse& upstream) {
   if (upstream.status == 0) return "backend '" + backend.name + "' unreachable: " + upstream.body;
   if (upstream.status == kClientClosedRequest) return "the client closed the request";
+  if (upstream.status == kRouterStopping) return upstream.body;
   return "backend '" + backend.name + "' answered " + std::to_string(upstream.status) + ": " +
          upstream.body;
 }
@@ -159,28 +163,28 @@ struct ProxyServer::Impl {
   // the router stops, open streams are cancelled with an error event.
   void relay_stream(const PreparedRequest& prepared, httplib::DataSink& sink) {
     std::string pending;  // bytes after the last complete event
-    const auto flush_events = [&](bool everything) {
-      const auto end = everything ? pending.size() : pending.rfind("\n\n");
-      if (end == std::string::npos || end == 0) return true;
-      const auto length = everything ? end : end + 2;
-      const bool written = sink.write(pending.data(), length);
+    const auto flush = [&](std::size_t length) {
+      const bool written = length == 0 || sink.write(pending.data(), length);
       pending.erase(0, length);
       return written;
     };
 
     std::string failure;
     try {
-      const auto upstream = service->execute_stream(prepared, [&](std::string_view chunk) {
-        if (stop().stopping()) return false;
-        pending.append(chunk);
-        return flush_events(false);
-      });
-      if (stop().stopping()) {
-        failure = "router is shutting down";
-      } else if (!upstream.ok()) {
-        failure = upstream_failure(prepared.route.backend, upstream);
+      const auto upstream = service->execute_stream(
+          prepared,
+          [&](std::string_view chunk) {
+            pending.append(chunk);
+            // An upstream that never ends an event is passed through rather
+            // than buffered without bound.
+            return flush(pending.size() > kMaxPendingBytes ? pending.size()
+                                                           : wire::complete_events_length(pending));
+          },
+          [this] { return stop().stopping(); });
+      if (upstream.ok()) {
+        flush(pending.size());  // a final event without its blank line
       } else {
-        flush_events(true);  // a final event without its blank line
+        failure = upstream_failure(prepared.route.backend, upstream);
       }
     } catch (const std::exception& error) {
       failure = error.what();

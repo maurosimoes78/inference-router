@@ -9,4 +9,7 @@ constexpr bool is_success_status(int status) noexcept { return status >= 200 && 
 // convention nginx uses): neither a success nor a failure of the backend.
 inline constexpr int kClientClosedRequest = 499;
 
+// Status recorded for a stream the router cut because it is shutting down.
+inline constexpr int kRouterStopping = 503;
+
 }  // namespace ir

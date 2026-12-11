@@ -72,15 +72,22 @@ UpstreamResponse InferenceService::execute(const PreparedRequest& request) {
 }
 
 UpstreamResponse InferenceService::execute_stream(const PreparedRequest& request,
-                                                 const UpstreamClient::ChunkSink& downstream) {
+                                                 const UpstreamClient::ChunkSink& downstream,
+                                                 const StopCheck& stopping) {
   const auto started = Clock::now();
   TokenMeter meter;
+  bool stopped = false;
   auto response = upstream_->post_stream(
       request.route.backend, std::string(upstream_path(request.kind)), request.upstream_body,
       [&](std::string_view chunk) {
+        if (stopping && stopping()) {
+          stopped = true;
+          return false;
+        }
         meter.feed(chunk);
         return downstream(chunk);
       });
+  if (stopped) response = UpstreamResponse{kRouterStopping, "router is shutting down", ""};
 
   meter.finish();
   hub_->publish(make_record(request, response.status, started, meter.first_token_at(),

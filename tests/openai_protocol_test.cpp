@@ -6,6 +6,7 @@
 
 #include "ir/upstream/openai_protocol.hpp"
 #include "test_support.hpp"
+#include "wire/wire_format.hpp"
 
 namespace ir {
 namespace {
@@ -190,6 +191,13 @@ TEST(TokenMeter, DropsOversizedLinesAndRecovers) {
   for (int i = 0; i < 40; ++i) meter.feed(std::string(64 * 1024, 'x'));  // 2.5 MiB, no newline
   meter.feed("tail of the junk line\n\n" + test::content_delta("ok"));
   EXPECT_EQ(meter.tokens(), 1U);
+}
+
+TEST(WireFormat, FindsCompleteEventsWithAnyLineEnding) {
+  EXPECT_EQ(wire::complete_events_length("data: a\n\ndata: b"), 9U);
+  EXPECT_EQ(wire::complete_events_length("data: a\r\n\r\ndata: b"), 11U);
+  EXPECT_EQ(wire::complete_events_length("data: a\r\rdata: b"), 9U);
+  EXPECT_EQ(wire::complete_events_length("data: a\n"), 0U);
 }
 
 TEST(TokenMeter, IgnoresGarbage) {

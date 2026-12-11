@@ -147,6 +147,14 @@ TEST_F(InferenceServiceTest, LeavesFirstTokenTimeEmptyWithoutOutput) {
   EXPECT_DOUBLE_EQ(snapshot.time_to_first_token_p50_ms, 0.0);
 }
 
+TEST_F(InferenceServiceTest, StreamCutByShutdownIsRecordedAsRouterStopping) {
+  const auto response = service->execute_stream(
+      service->prepare(chat("hi", true), ApiKind::ChatCompletions),
+      [](std::string_view) { return true; }, [] { return true; });
+  EXPECT_EQ(response.status, kRouterStopping);
+  EXPECT_EQ(metrics->snapshot().recent_requests.at(0).ok, false);
+}
+
 TEST_F(InferenceServiceTest, ClientDisconnectIsNotABackendError) {
   upstream->stream_status = kClientClosedRequest;
   run_stream();

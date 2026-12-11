@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -35,8 +36,12 @@ class InferenceService {
 
   // Relays a successful upstream stream to `downstream`. The returned
   // response carries the status and, for failures, the upstream error body.
+  // When `stopping` turns true the stream is cut and recorded as
+  // kRouterStopping (not as a client disconnect).
+  using StopCheck = std::function<bool()>;
   UpstreamResponse execute_stream(const PreparedRequest& request,
-                                  const UpstreamClient::ChunkSink& downstream);
+                                  const UpstreamClient::ChunkSink& downstream,
+                                  const StopCheck& stopping = {});
 
  private:
   std::shared_ptr<const Router> router_;

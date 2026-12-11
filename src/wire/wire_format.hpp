@@ -4,6 +4,8 @@
 // types, OpenAI error objects and server-sent event frames. A leaf: it
 // depends on nothing in the project.
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -26,6 +28,19 @@ inline constexpr const char* kServerError = "server_error";
 // page) is replaced instead of raising json::type_error.
 inline std::string to_text(const nlohmann::json& value) {
   return value.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+// Length of the prefix of `stream` made of complete server-sent events, i.e.
+// up to and including the last blank line. The SSE spec allows "\n", "\r\n"
+// and "\r" line endings, so a blank line is any of "\n\n", "\r\n\r\n", "\r\r".
+inline std::size_t complete_events_length(std::string_view stream) {
+  std::size_t end = 0;
+  for (const std::string_view separator : {std::string_view("\n\n"), std::string_view("\r\n\r\n"),
+                                           std::string_view("\r\r")}) {
+    const auto at = stream.rfind(separator);
+    if (at != std::string_view::npos) end = std::max(end, at + separator.size());
+  }
+  return end;
 }
 
 // One server-sent event frame ("event:" line only when `event` is not empty).
