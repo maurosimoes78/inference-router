@@ -93,7 +93,7 @@ flowchart LR
 4. A `RequestRecord` is published to the `MetricsHub`, which fans it out to the observers
    (`RollingMetrics` for the API and dashboard, `LogObserver` for the console).
 
-Every response carries the decision in headers:
+Every routed completion response (including a 502 from the backend) carries the decision in headers:
 
 ```
 X-Router-Backend: heavy
@@ -237,8 +237,9 @@ scripts\demo.ps1 -BuildDir build -Requests 200 -Telemetry mock-stress
   name, telemetry mode, threshold or URL stops the router with the offending field.
 - `auto` telemetry uses NVML when the driver is present and falls back to the simulator
   (the dashboard labels it "simulated"). `nvml` fails fast if the driver is missing.
-- Command-line flags override the file: `--host`, `--port`, `--telemetry`, `--dashboard`,
-  `--quiet`. Without `--config` the router uses the two demo backends above.
+- Command-line flags override the file: `--host`, `--port`, `--telemetry`, `--dashboard`.
+  `--quiet` only silences the per-request console log. Without `--config` the router uses the
+  two demo backends above.
 
 ### The default heuristic
 
