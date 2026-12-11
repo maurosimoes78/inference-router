@@ -1,6 +1,8 @@
 #include <httplib.h>
 
-#include "ir/upstream/upstream_client.hpp"
+#include "ir/upstream/httplib_upstream.hpp"
+
+#include "net/wire_format.hpp"
 
 namespace ir {
 namespace {
@@ -22,8 +24,8 @@ HttplibUpstream::HttplibUpstream(Timeouts timeouts) : timeouts_(timeouts) {}
 UpstreamResponse HttplibUpstream::post(const Backend& backend, const std::string& path,
                                        const std::string& body) {
   auto client = make_client(backend, timeouts_);
-  const auto result = client.Post(path, body, "application/json");
-  if (!result) return UpstreamResponse{0, httplib::to_string(result.error()), "text/plain"};
+  const auto result = client.Post(path, body, net::kJsonType);
+  if (!result) return UpstreamResponse{0, httplib::to_string(result.error()), net::kTextType};
   return UpstreamResponse{result->status, result->body,
                           result->get_header_value("Content-Type")};
 }
@@ -36,8 +38,8 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
   request.method = "POST";
   request.path = path;
   request.body = body;
-  request.set_header("Content-Type", "application/json");
-  request.set_header("Accept", "text/event-stream");
+  request.set_header("Content-Type", net::kJsonType);
+  request.set_header("Accept", net::kEventStreamType);
 
   UpstreamResponse response;
   request.response_handler = [&response](const httplib::Response& head) {
@@ -48,17 +50,17 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
   request.content_receiver = [&response, &sink](const char* data, std::size_t length,
                                                 std::uint64_t, std::uint64_t) {
     const std::string_view chunk(data, length);
-    if (response.status >= 200 && response.status < 300) return sink(chunk);
+    if (response.ok()) return sink(chunk);
     response.body.append(chunk);
     return true;
   };
 
   const auto result = client.send(request);
-  // A read error after the headers is a truncated stream, not a success. A
-  // cancellation means the client went away, which is not the backend's fault.
-  if (!result && result.error() != httplib::Error::Canceled) {
-    return UpstreamResponse{0, httplib::to_string(result.error()), "text/plain"};
+  // A read error after the headers is a truncated stream, not a success.
+  if (!result && result.error() == httplib::Error::Canceled) {
+    return UpstreamResponse{kClientClosedRequest, "client closed request", net::kTextType};
   }
+  if (!result) return UpstreamResponse{0, httplib::to_string(result.error()), net::kTextType};
   return response;
 }
 

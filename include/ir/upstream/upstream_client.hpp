@@ -1,18 +1,24 @@
 #pragma once
 
-#include <chrono>
 #include <functional>
 #include <string>
 #include <string_view>
 
 #include "ir/domain/backend.hpp"
+#include "ir/domain/http_status.hpp"
 
 namespace ir {
+
+// Status recorded when the downstream client went away mid-stream (the
+// convention nginx uses), so it is neither a success nor a backend failure.
+inline constexpr int kClientClosedRequest = 499;
 
 struct UpstreamResponse {
   int status = 0;
   std::string body;
   std::string content_type;
+
+  [[nodiscard]] bool ok() const noexcept { return is_success_status(status); }
 };
 
 // Port to the upstream servers. The application layer talks to this
@@ -33,26 +39,6 @@ class UpstreamClient {
   // status 0 means the backend could not be reached.
   virtual UpstreamResponse post_stream(const Backend& backend, const std::string& path,
                                        const std::string& body, const ChunkSink& sink) = 0;
-};
-
-// Adapter over cpp-httplib's blocking client.
-class HttplibUpstream final : public UpstreamClient {
- public:
-  struct Timeouts {
-    std::chrono::milliseconds connect{2000};
-    std::chrono::milliseconds read{120000};
-  };
-
-  HttplibUpstream();
-  explicit HttplibUpstream(Timeouts timeouts);
-
-  [[nodiscard]] UpstreamResponse post(const Backend& backend, const std::string& path,
-                                      const std::string& body) override;
-  UpstreamResponse post_stream(const Backend& backend, const std::string& path,
-                               const std::string& body, const ChunkSink& sink) override;
-
- private:
-  Timeouts timeouts_;
 };
 
 }  // namespace ir

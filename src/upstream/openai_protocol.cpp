@@ -15,7 +15,7 @@ std::string content_text(const json& content) {
   std::string text;
   if (!content.is_array()) return text;
   for (const auto& part : content) {
-    if (part.is_object() && part.value("type", "") == "text" && part.contains("text") &&
+    if (part.is_object() && part.contains("type") && part["type"] == "text" && part.contains("text") &&
         part["text"].is_string()) {
       if (!text.empty()) text.push_back('\n');
       text += part["text"].get<std::string>();

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+#include "ir/domain/http_status.hpp"
 #include "ir/domain/tier.hpp"
 
 namespace ir {
@@ -22,7 +23,7 @@ struct RequestRecord {
   std::uint64_t completion_tokens = 0;
   double tokens_per_second = 0.0;
 
-  [[nodiscard]] bool ok() const noexcept { return status >= 200 && status < 300; }
+  [[nodiscard]] bool ok() const noexcept { return is_success_status(status); }
 };
 
 }  // namespace ir
