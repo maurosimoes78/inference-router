@@ -23,7 +23,8 @@ class NvmlTelemetry final : public GpuTelemetry {
   NvmlTelemetry& operator=(const NvmlTelemetry&) = delete;
 
   [[nodiscard]] GpuSample sample() override;
-  [[nodiscard]] std::string_view name() const noexcept override { return "nvml"; }
+  static constexpr std::string_view kName = "nvml";
+  [[nodiscard]] std::string_view name() const noexcept override { return kName; }
   [[nodiscard]] unsigned device_count() const noexcept;
 
   // Loads the NVML library shipped with the NVIDIA driver. Throws

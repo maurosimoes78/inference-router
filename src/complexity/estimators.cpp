@@ -79,8 +79,18 @@ double HeuristicEstimator::estimate(const ChatRequest& request) const {
 }
 
 std::unique_ptr<ComplexityEstimator> make_estimator(std::string_view name) {
-  if (name == "heuristic") return std::make_unique<HeuristicEstimator>();
-  if (name == "length") return std::make_unique<LengthEstimator>();
+  // One row per strategy: the name used in the configuration and its maker.
+  struct Entry {
+    std::string_view name;
+    std::unique_ptr<ComplexityEstimator> (*make)();
+  };
+  static constexpr Entry kEntries[] = {
+      {HeuristicEstimator::kName, [] { return std::unique_ptr<ComplexityEstimator>(new HeuristicEstimator); }},
+      {LengthEstimator::kName, [] { return std::unique_ptr<ComplexityEstimator>(new LengthEstimator); }},
+  };
+  for (const auto& entry : kEntries) {
+    if (entry.name == name) return entry.make();
+  }
   throw std::invalid_argument("unknown complexity estimator: " + std::string(name));
 }
 

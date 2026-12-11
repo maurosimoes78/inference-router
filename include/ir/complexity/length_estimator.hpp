@@ -13,7 +13,8 @@ class LengthEstimator final : public ComplexityEstimator {
   explicit LengthEstimator(std::size_t saturation_chars = 4000);
 
   [[nodiscard]] double estimate(const ChatRequest& request) const override;
-  [[nodiscard]] std::string_view name() const noexcept override { return "length"; }
+  static constexpr std::string_view kName = "length";
+  [[nodiscard]] std::string_view name() const noexcept override { return kName; }
 
  private:
   std::size_t saturation_chars_;

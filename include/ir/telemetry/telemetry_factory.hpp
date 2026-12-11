@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <memory>
 #include <string>
 #include <ostream>
@@ -9,10 +8,6 @@
 #include "ir/telemetry/gpu_telemetry.hpp"
 
 namespace ir {
-
-// Every mode accepted by make_telemetry, for validation and help texts.
-inline constexpr std::array<std::string_view, 5> kTelemetryModes = {"auto", "nvml", "mock",
-                                                                    "mock-stress", "none"};
 
 // Simple Factory for the telemetry strategy:
 //   "nvml" -> NVML or throw, "mock" -> simulator, "mock-stress" -> simulator

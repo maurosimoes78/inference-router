@@ -23,7 +23,8 @@ class HeuristicEstimator final : public ComplexityEstimator {
   HeuristicEstimator(Weights weights, std::vector<std::string> reasoning_keywords);
 
   [[nodiscard]] double estimate(const ChatRequest& request) const override;
-  [[nodiscard]] std::string_view name() const noexcept override { return "heuristic"; }
+  static constexpr std::string_view kName = "heuristic";
+  [[nodiscard]] std::string_view name() const noexcept override { return kName; }
 
   static std::vector<std::string> default_keywords();
 
