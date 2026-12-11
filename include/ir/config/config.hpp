@@ -11,6 +11,7 @@
 #include "ir/domain/backend.hpp"
 #include "ir/routing/backend_registry.hpp"
 #include "ir/routing/routing_policy.hpp"
+#include "ir/upstream/httplib_upstream.hpp"
 
 namespace ir {
 
@@ -34,8 +35,8 @@ struct Config {
   RoutingConfig routing;
   std::string telemetry_mode = "auto";
   std::chrono::milliseconds telemetry_interval{1000};
-  std::chrono::milliseconds connect_timeout{2000};
-  std::chrono::milliseconds read_timeout{120000};
+  std::chrono::milliseconds connect_timeout = HttplibUpstream::Timeouts{}.connect;
+  std::chrono::milliseconds read_timeout = HttplibUpstream::Timeouts{}.read;
   std::string dashboard_dir;
 };
 
@@ -46,6 +47,12 @@ Config load_config(const std::string& path);
 
 // The file as JSON (comments allowed), before validation. Throws ConfigError.
 nlohmann::json load_config_document(const std::string& path);
+
+// Sets document[section][key] (or document[key] when `section` is empty)
+// before validation, e.g. for command-line overrides. Throws ConfigError when
+// the section exists but is not an object.
+void override_setting(nlohmann::json& document, const char* section, const char* key,
+                      nlohmann::json value);
 
 // Factory: the routing chain described by the configuration, in the order
 // pinned model -> GPU pressure -> complexity threshold -> fallback.

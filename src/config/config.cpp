@@ -1,6 +1,8 @@
 #include "ir/config/config.hpp"
 
 #include <fstream>
+#include <limits>
+#include <regex>
 #include <set>
 
 #include <nlohmann/json.hpp>
@@ -24,6 +26,22 @@ T read(const json& object, const char* key, T fallback, const std::string& where
   }
 }
 
+// Integers must be JSON integers within [min, max]; floats and booleans are
+// rejected instead of being truncated.
+long long read_integer(const json& object, const char* key, long long fallback, long long min,
+                       long long max, const std::string& where) {
+  if (!object.contains(key)) return fallback;
+  const auto& value = object.at(key);
+  if (!value.is_number_integer()) throw ConfigError(where + "." + key + " must be an integer");
+  if (value.is_number_unsigned() && value.get<unsigned long long>() >
+                                        static_cast<unsigned long long>(max)) {
+    throw ConfigError(where + "." + key + " is out of range");
+  }
+  const auto number = value.get<long long>();
+  if (number < min || number > max) throw ConfigError(where + "." + key + " is out of range");
+  return number;
+}
+
 const json& section(const json& document, const char* key) {
   static const json empty = json::object();
   if (!document.contains(key)) return empty;
@@ -43,18 +61,18 @@ Backend parse_backend(const json& entry, std::size_t index) {
 
   if (backend.name.empty()) throw ConfigError(where + ".name is required");
   // Built without TLS: local inference servers speak plain HTTP. The URL is
-  // scheme://host[:port]; the OpenAI paths are appended by the client, so a
-  // trailing "/" is dropped and any other path is rejected.
-  constexpr std::string_view scheme = "http://";
-  if (backend.base_url.rfind(scheme, 0) != 0) {
-    throw ConfigError(where + ".url must start with http://");
-  }
-  while (backend.base_url.size() > scheme.size() && backend.base_url.back() == '/') {
-    backend.base_url.pop_back();
-  }
-  const auto authority = std::string_view(backend.base_url).substr(scheme.size());
-  if (authority.empty() || authority.find('/') != std::string_view::npos) {
+  // http://host[:port] (the OpenAI paths are appended by the client); a
+  // trailing "/" is dropped and anything else the HTTP client cannot parse
+  // is rejected here rather than failing on every request.
+  while (backend.base_url.size() > 1 && backend.base_url.back() == '/') backend.base_url.pop_back();
+  static const std::regex kUrl(R"(http://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?)");
+  std::smatch match;
+  if (!std::regex_match(backend.base_url, match, kUrl)) {
     throw ConfigError(where + ".url must be http://host[:port] without a path (drop \"/v1\")");
+  }
+  if (match[3].matched) {
+    const int port = std::stoi(match[3].str());
+    if (port < 1 || port > 65535) throw ConfigError(where + ".url has an invalid port");
   }
   if (!tier) throw ConfigError(where + ".tier must be \"light\" or \"heavy\"");
   backend.tier = *tier;
@@ -63,9 +81,8 @@ Backend parse_backend(const json& entry, std::size_t index) {
 
 std::chrono::milliseconds millis(const json& object, const char* key,
                                  std::chrono::milliseconds fallback, const std::string& where) {
-  const auto value = read<long long>(object, key, fallback.count(), where);
-  if (value <= 0) throw ConfigError(where + "." + key + " must be positive");
-  return std::chrono::milliseconds(value);
+  constexpr long long kOneDayMs = 24LL * 60 * 60 * 1000;
+  return std::chrono::milliseconds(read_integer(object, key, fallback.count(), 1, kOneDayMs, where));
 }
 
 }  // namespace
@@ -76,8 +93,8 @@ Config parse_config(const json& document) {
 
   const auto& listen = section(document, "listen");
   config.host = read<std::string>(listen, "host", config.host, "listen");
-  config.port = read<int>(listen, "port", config.port, "listen");
-  if (config.port < 0 || config.port > 65535) throw ConfigError("listen.port is out of range");
+  if (config.host.empty()) throw ConfigError("listen.host must not be empty");
+  config.port = static_cast<int>(read_integer(listen, "port", config.port, 0, 65535, "listen"));
 
   if (!document.contains("backends") || !document["backends"].is_array() ||
       document["backends"].empty()) {
@@ -111,12 +128,8 @@ Config parse_config(const json& document) {
   if (r.max_vram_ratio <= 0.0 || r.max_vram_ratio > 1.0) {
     throw ConfigError("gpu_pressure.max_vram_ratio must be within (0, 1]");
   }
-  const int temperature = read<int>(pressure, "max_temperature_c",
-                                    static_cast<int>(r.max_temperature_c), "gpu_pressure");
-  if (temperature <= 0 || temperature > 150) {
-    throw ConfigError("gpu_pressure.max_temperature_c must be within (0, 150]");
-  }
-  r.max_temperature_c = static_cast<unsigned>(temperature);
+  r.max_temperature_c = static_cast<unsigned>(
+      read_integer(pressure, "max_temperature_c", r.max_temperature_c, 1, 150, "gpu_pressure"));
 
   const auto& telemetry = section(document, "telemetry");
   config.telemetry_mode = read<std::string>(telemetry, "mode", config.telemetry_mode, "telemetry");
@@ -143,6 +156,18 @@ json load_config_document(const std::string& path) {
 }
 
 Config load_config(const std::string& path) { return parse_config(load_config_document(path)); }
+
+void override_setting(json& document, const char* section, const char* key, json value) {
+  if (!document.is_object()) throw ConfigError("configuration must be a JSON object");
+  if (section[0] == '\0') {
+    document[key] = std::move(value);
+    return;
+  }
+  auto& target = document[section];
+  if (target.is_null()) target = json::object();
+  if (!target.is_object()) throw ConfigError(std::string(section) + " must be an object");
+  target[key] = std::move(value);
+}
 
 std::unique_ptr<RoutingPolicy> build_policy_chain(const RoutingConfig& routing,
                                                   std::shared_ptr<const BackendRegistry> registry) {
