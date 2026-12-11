@@ -107,6 +107,12 @@ bool nesting_exceeds(std::string_view text, std::size_t limit) noexcept {
   return false;
 }
 
+bool json_flag(const json& object, const char* key) noexcept {
+  if (!object.is_object()) return false;
+  const auto it = object.find(key);
+  return it != object.end() && it->is_boolean() && it->get<bool>();
+}
+
 std::string_view upstream_path(ApiKind kind) noexcept {
   return kind == ApiKind::ChatCompletions ? "/v1/chat/completions" : "/v1/completions";
 }
@@ -135,7 +141,7 @@ ChatRequest parse_request_fields(const json& body, ApiKind kind) {
                       ? body["model"].get<std::string>()
                       : std::string{};
   request.max_tokens = max_tokens(body);
-  request.stream = body.value("stream", false);
+  request.stream = json_flag(body, "stream");
 
   if (kind == ApiKind::ChatCompletions) {
     if (!body.contains("messages") || !body["messages"].is_array() || body["messages"].empty()) {
@@ -143,8 +149,9 @@ ChatRequest parse_request_fields(const json& body, ApiKind kind) {
     }
     for (const auto& message : body["messages"]) {
       if (!message.is_object()) throw std::invalid_argument("each message must be an object");
+      const auto role = message.find("role");
       request.messages.push_back(
-          {message.value("role", "user"),
+          {role != message.end() && role->is_string() ? role->get<std::string>() : "user",
            message.contains("content") ? content_text(message["content"]) : std::string{}});
     }
     return request;
@@ -195,7 +202,7 @@ void TokenMeter::consume_line(std::string_view line, Clock::time_point now) {
   line.remove_prefix(prefix.size());
   while (!line.empty() && line.front() == ' ') line.remove_prefix(1);
 
-  if (line == "[DONE]") {
+  if (line == kStreamDone) {
     done_ = true;
     return;
   }

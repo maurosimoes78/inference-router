@@ -18,6 +18,13 @@ std::string_view upstream_path(ApiKind kind) noexcept;
 
 inline constexpr std::string_view kModelsPath = "/v1/models";
 
+// Payload of the last event of an OpenAI stream ("data: [DONE]").
+inline constexpr std::string_view kStreamDone = "[DONE]";
+
+// object[key] when it is a boolean; absent, null or any other type is false
+// (OpenAI clients send null for "not set").
+[[nodiscard]] bool json_flag(const nlohmann::json& object, const char* key) noexcept;
+
 // Copying or serialising JSON recurses once per nesting level, so a request
 // nested deeper than this is refused before it is parsed.
 inline constexpr std::size_t kMaxJsonDepth = 64;
