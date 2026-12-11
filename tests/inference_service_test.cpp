@@ -60,6 +60,12 @@ class InferenceServiceTest : public ::testing::Test {
     service = std::make_shared<InferenceService>(router, upstream, hub);
   }
 
+  // Streams a short prompt, discarding what is relayed.
+  UpstreamResponse run_stream() {
+    return service->execute_stream(service->prepare(chat("hi", true), ApiKind::ChatCompletions),
+                                   [](std::string_view) { return true; });
+  }
+
   static json chat(const std::string& text, bool stream = false) {
     return test::chat_body(text, stream);
   }
@@ -134,8 +140,7 @@ TEST_F(InferenceServiceTest, DoesNotRelayFailedStreamBody) {
 
 TEST_F(InferenceServiceTest, LeavesFirstTokenTimeEmptyWithoutOutput) {
   upstream->chunks = {"data: [DONE]\n\n"};
-  (void)service->execute_stream(service->prepare(chat("hi", true), ApiKind::ChatCompletions),
-                                [](std::string_view) { return true; });
+  run_stream();
   const auto snapshot = metrics->snapshot();
   EXPECT_DOUBLE_EQ(snapshot.recent_requests.at(0).time_to_first_token_ms, 0.0);
   EXPECT_DOUBLE_EQ(snapshot.time_to_first_token_p50_ms, 0.0);
@@ -143,8 +148,7 @@ TEST_F(InferenceServiceTest, LeavesFirstTokenTimeEmptyWithoutOutput) {
 
 TEST_F(InferenceServiceTest, ClientDisconnectIsNotABackendError) {
   upstream->stream_status = kClientClosedRequest;
-  (void)service->execute_stream(service->prepare(chat("hi", true), ApiKind::ChatCompletions),
-                                [](std::string_view) { return true; });
+  run_stream();
   const auto snapshot = metrics->snapshot();
   EXPECT_EQ(snapshot.requests_total, 1U);
   EXPECT_EQ(snapshot.errors_total, 0U);
