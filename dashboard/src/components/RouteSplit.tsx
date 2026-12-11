@@ -1,6 +1,6 @@
 import { formatPercent } from "../lib/format";
 import { tierSlot, type TierShare } from "../lib/series";
-import { Swatch } from "./Swatch";
+import { Swatch, seriesColor } from "./Swatch";
 
 interface RouteSplitProps {
   shares: TierShare[];
@@ -23,7 +23,7 @@ export function RouteSplit({ shares, reasons }: RouteSplitProps) {
               <div
                 key={s.tier}
                 className="split-segment"
-                style={{ flexGrow: s.count, background: `var(--series-${tierSlot(s.tier)})` }}
+                style={{ flexGrow: s.count, background: seriesColor(tierSlot(s.tier)) }}
                 title={`${s.tier}: ${s.count}`}
               />
             ))

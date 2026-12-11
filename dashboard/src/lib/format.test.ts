@@ -1,4 +1,4 @@
-import { formatBytes, formatDuration, formatMs, formatPercent, formatRate } from "./format";
+import { formatBytes, formatDuration, formatMs, formatPercent, formatRate, formatWatts } from "./format";
 
 describe("format", () => {
   it("formats bytes with binary units", () => {
@@ -21,5 +21,6 @@ describe("format", () => {
     expect(formatRate(64.25)).toBe("64.3 tok/s");
     expect(formatRate(250.4)).toBe("250 tok/s");
     expect(formatPercent(0.926)).toBe("93%");
+    expect(formatWatts(123.6)).toBe("124 W");
   });
 });

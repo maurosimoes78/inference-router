@@ -5,8 +5,11 @@ import { RequestTable } from "./components/RequestTable";
 import { RouteSplit } from "./components/RouteSplit";
 import { StatTile } from "./components/StatTile";
 import { useMetrics } from "./hooks/useMetrics";
-import { formatBytes, formatDuration, formatMs, formatPercent, formatRate } from "./lib/format";
+import { formatBytes, formatDuration, formatMs, formatPercent, formatRate, formatWatts } from "./lib/format";
 import { gpuSeries, primaryDevice, requestSeries, tierShares, vramPercent } from "./lib/series";
+
+const NO_GPU = "No GPU telemetry";
+const percentOf100 = (value: number) => formatPercent(value / 100);
 
 interface GpuChart {
   id: string;
@@ -19,10 +22,10 @@ interface GpuChart {
 
 // One single-series chart per hardware reading (never two units on one axis).
 const GPU_CHARTS: GpuChart[] = [
-  { id: "vram", title: "VRAM in use (%)", label: "VRAM", value: vramPercent, format: (v) => `${Math.round(v)}%`, yMax: 100 },
+  { id: "vram", title: "VRAM in use (%)", label: "VRAM", value: vramPercent, format: percentOf100, yMax: 100 },
   { id: "temperature", title: "GPU temperature (°C)", label: "Temperature", value: (d) => d.temperature_c, format: (v) => `${Math.round(v)}` },
-  { id: "utilization", title: "GPU utilisation (%)", label: "Utilisation", value: (d) => d.utilization_pct, format: (v) => `${Math.round(v)}%`, yMax: 100 },
-  { id: "power", title: "GPU power draw (W)", label: "Power", value: (d) => d.power_watts, format: (v) => `${Math.round(v)} W` },
+  { id: "utilization", title: "GPU utilisation (%)", label: "Utilisation", value: (d) => d.utilization_pct, format: percentOf100, yMax: 100 },
+  { id: "power", title: "GPU power draw (W)", label: "Power", value: (d) => d.power_watts, format: formatWatts },
 ];
 
 const STATE_LABEL = {
@@ -72,10 +75,10 @@ function Dashboard({ snapshot }: { snapshot: MetricsSnapshot }) {
               value={formatPercent(vramPercent(device) / 100)}
               detail={`${formatBytes(device.memory_used_bytes)} of ${formatBytes(device.memory_total_bytes)}`}
             />
-            <StatTile label="GPU" value={`${device.temperature_c} °C`} detail={`${device.utilization_pct}% busy · ${Math.round(device.power_watts)} W · ${device.name}`} />
+            <StatTile label="GPU" value={`${device.temperature_c} °C`} detail={`${device.utilization_pct}% busy · ${formatWatts(device.power_watts)} · ${device.name}`} />
           </>
         ) : (
-          <StatTile label="GPU" value="–" detail="No GPU telemetry" />
+          <StatTile label="GPU" value="–" detail={NO_GPU} />
         )}
       </section>
 
@@ -89,7 +92,7 @@ function Dashboard({ snapshot }: { snapshot: MetricsSnapshot }) {
             series={[gpuSeries(history, chart.id, chart.label, chart.value)]}
             formatValue={chart.format}
             yMax={chart.yMax}
-            emptyText="No GPU telemetry"
+            emptyText={NO_GPU}
           />
         ))}
         <RouteSplit shares={tierShares(snapshot)} reasons={snapshot.routes_by_reason} />

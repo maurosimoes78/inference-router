@@ -51,7 +51,7 @@ describe("ServerSentEventsSource", () => {
     events.onerror?.();
     await vi.waitFor(() => expect(onSnapshot).toHaveBeenCalled());
     expect(events.closed).toBe(true);
-    expect(fetcher).toHaveBeenCalledWith("http://router/api/metrics");
+    expect(fetcher).toHaveBeenCalledWith("http://router/api/metrics", expect.anything());
     expect(states).toContain("polling");
     unsubscribe();
   });
@@ -84,14 +84,25 @@ describe("ServerSentEventsSource", () => {
     }
   });
 
-  it("keeps a single poll in flight", async () => {
+  it("keeps a single poll in flight and aborts one that hangs", async () => {
     vi.useFakeTimers();
     try {
-      const fetcher = vi.fn().mockReturnValue(new Promise(() => {}));  // never settles
-      const { events, unsubscribe } = setup(fetcher);
+      const signals: AbortSignal[] = [];
+      const fetcher = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+        signals.push(init!.signal!);
+        return new Promise<Response>((_resolve, reject) =>
+          init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))),
+        );
+      });
+      const { events, states, unsubscribe } = setup(fetcher);
       events.onerror?.();
-      await vi.advanceTimersByTimeAsync(40_000);
-      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(states[states.length - 1]).toBe("offline");
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fetcher).toHaveBeenCalledTimes(1);  // the hung poll blocks a second one
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signals[0].aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetcher).toHaveBeenCalledTimes(2);
       unsubscribe();
     } finally {
       vi.useRealTimers();

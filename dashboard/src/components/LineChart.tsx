@@ -2,7 +2,7 @@ import { useState, type MouseEvent } from "react";
 import { formatClock } from "../lib/format";
 import { linearScale, nearestIndex, niceTicks } from "../lib/scale";
 import type { Series } from "../lib/series";
-import { Swatch } from "./Swatch";
+import { Swatch, seriesColor } from "./Swatch";
 
 interface LineChartProps {
   title: string;
@@ -86,7 +86,7 @@ export function LineChart({ title, series, formatValue, yMax, emptyText }: LineC
           const last = s.points[s.points.length - 1];
           return (
             <g key={s.id} data-series={s.id}>
-              <path className="line" d={path} style={{ stroke: `var(--series-${i + 1})` }} />
+              <path className="line" d={path} style={{ stroke: seriesColor(i + 1) }} />
               {series.length <= 4 && (
                 <text className="direct-label" x={x(last.x) + 8} y={y(last.y)} dy="0.32em">
                   {s.label}
@@ -100,7 +100,7 @@ export function LineChart({ title, series, formatValue, yMax, emptyText }: LineC
           <g className="crosshair">
             <line x1={x(hoverX)} x2={x(hoverX)} y1={MARGIN.top} y2={HEIGHT - MARGIN.bottom} />
             {hovered.map(({ series: s, slot, point }) => (
-              <circle key={s.id} cx={x(point.x)} cy={y(point.y)} r={4} style={{ fill: `var(--series-${slot})` }} />
+              <circle key={s.id} cx={x(point.x)} cy={y(point.y)} r={4} style={{ fill: seriesColor(slot) }} />
             ))}
           </g>
         )}

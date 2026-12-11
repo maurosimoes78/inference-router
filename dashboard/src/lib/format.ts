@@ -16,6 +16,10 @@ export function formatRate(tokensPerSecond: number): string {
   return `${tokensPerSecond.toFixed(tokensPerSecond >= 100 ? 0 : 1)} tok/s`;
 }
 
+export function formatWatts(watts: number): string {
+  return `${Math.round(watts)} W`;
+}
+
 export function formatPercent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`;
 }

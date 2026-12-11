@@ -14,7 +14,7 @@ export interface MetricsSource {
 }
 
 type EventSourceFactory = (url: string) => EventSource;
-type Fetcher = (url: string) => Promise<Response>;
+type Fetcher = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
 interface ServerSentEventsOptions {
   baseUrl?: string;
@@ -25,8 +25,9 @@ interface ServerSentEventsOptions {
 }
 
 // Adapter over the router's SSE endpoint. While the event stream is down it
-// polls /api/metrics (one request in flight at a time) and keeps trying to
-// reopen the stream; the first pushed event stops the polling again.
+// reports "offline", polls /api/metrics (one request in flight at a time, a
+// poll slower than the interval is aborted) and keeps trying to reopen the
+// stream; the first pushed event stops the polling again.
 export class ServerSentEventsSource implements MetricsSource {
   private readonly baseUrl: string;
   private readonly pollIntervalMs: number;
@@ -39,7 +40,7 @@ export class ServerSentEventsSource implements MetricsSource {
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.reconnectMs = options.reconnectMs ?? 10_000;
     this.createEventSource = options.createEventSource ?? ((url) => new EventSource(url));
-    this.fetcher = options.fetcher ?? ((url) => fetch(url));
+    this.fetcher = options.fetcher ?? ((url, init) => fetch(url, init));
   }
 
   subscribe(listener: MetricsListener): () => void {
@@ -52,8 +53,10 @@ export class ServerSentEventsSource implements MetricsSource {
     const poll = async () => {
       if (polling) return;
       polling = true;
+      const abort = new AbortController();
+      const deadline = setTimeout(() => abort.abort(), this.pollIntervalMs);
       try {
-        const response = await this.fetcher(`${this.baseUrl}/api/metrics`);
+        const response = await this.fetcher(`${this.baseUrl}/api/metrics`, { signal: abort.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const snapshot = (await response.json()) as MetricsSnapshot;
         if (!closed && pollTimer) {
@@ -63,6 +66,7 @@ export class ServerSentEventsSource implements MetricsSource {
       } catch {
         if (!closed && pollTimer) listener.onState("offline");
       } finally {
+        clearTimeout(deadline);
         polling = false;
       }
     };
@@ -84,6 +88,7 @@ export class ServerSentEventsSource implements MetricsSource {
       events.onerror = () => {
         if (closed) return;
         events?.close();
+        listener.onState("offline");
         if (!pollTimer) {
           pollTimer = setInterval(() => void poll(), this.pollIntervalMs);
           void poll();
