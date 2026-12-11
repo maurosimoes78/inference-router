@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App } from "./App";
-import type { MetricsListener, MetricsSource } from "./api/metricsSource";
+import type { MetricsListener, MetricsSource } from "./api/metricsPort";
 import { snapshot } from "./test/fixtures";
 
 class ManualSource implements MetricsSource {

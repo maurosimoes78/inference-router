@@ -1,5 +1,6 @@
 import { snapshot } from "../test/fixtures";
-import { ServerSentEventsSource, type ConnectionState } from "./metricsSource";
+import type { ConnectionState } from "./metricsPort";
+import { ServerSentEventsSource } from "./metricsSource";
 
 class FakeEventSource {
   listeners: Record<string, (event: MessageEvent<string>) => void> = {};

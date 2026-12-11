@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ConnectionState, MetricsSource } from "../api/metricsSource";
+import type { ConnectionState, MetricsSource } from "../api/metricsPort";
 import type { MetricsSnapshot } from "../api/types";
 
 export function useMetrics(source: MetricsSource) {

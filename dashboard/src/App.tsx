@@ -1,4 +1,4 @@
-import type { MetricsSource } from "./api/metricsSource";
+import type { MetricsSource } from "./api/metricsPort";
 import type { GpuDevice, MetricsSnapshot } from "./api/types";
 import { LineChart } from "./components/LineChart";
 import { RequestTable } from "./components/RequestTable";
