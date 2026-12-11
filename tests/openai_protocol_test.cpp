@@ -104,6 +104,55 @@ TEST(TokenMeter, RecordsTimeOfFirstContent) {
   EXPECT_EQ(*meter.first_token_at(), t0 + std::chrono::seconds(1));
 }
 
+TEST(ParseRequest, WrongJsonTypesAreInvalidArguments) {
+  EXPECT_THROW(parse_request(json::parse(R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})"),
+                             ApiKind::ChatCompletions),
+               std::invalid_argument);
+  EXPECT_THROW(parse_request(json::parse(R"({"messages":[{"role":null,"content":"x"}]})"),
+                             ApiKind::ChatCompletions),
+               std::invalid_argument);
+}
+
+TEST(TokenMeter, CountsReasoningAndToolCallDeltas) {
+  TokenMeter meter;
+  meter.feed("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hmm\"}}]}\n\n");
+  meter.feed("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0}]}}]}\n\n");
+  meter.feed("data: {\"choices\":[{\"delta\":{\"tool_calls\":[]}}]}\n\n");
+  EXPECT_EQ(meter.deltas(), 2U);
+  EXPECT_TRUE(meter.first_token_at());
+}
+
+TEST(TokenMeter, MeasuresDecodeSpeedBetweenFirstAndLastDelta) {
+  TokenMeter meter;
+  const auto t0 = Clock::now();
+  const std::string delta = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n";
+  for (int i = 0; i < 11; ++i) meter.feed(delta, t0 + std::chrono::milliseconds(100 * i));
+  ASSERT_TRUE(meter.tokens_per_second());
+  EXPECT_DOUBLE_EQ(*meter.tokens_per_second(), 10.0);  // 10 intervals over 1 s
+
+  meter.feed("data: {\"choices\":[],\"usage\":{\"completion_tokens\":22}}\n\n");
+  EXPECT_DOUBLE_EQ(*meter.tokens_per_second(), 20.0);  // two tokens per delta
+}
+
+TEST(TokenMeter, DoesNotGuessSpeedFromABurst) {
+  TokenMeter meter;
+  const auto t0 = Clock::now();
+  meter.feed("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"
+             "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\n"
+             "data: {\"choices\":[],\"usage\":{\"completion_tokens\":300}}\n\n",
+             t0);
+  EXPECT_FALSE(meter.tokens_per_second());
+  EXPECT_EQ(meter.tokens(), 300U);
+}
+
+TEST(TokenMeter, FinishParsesUnterminatedLine) {
+  TokenMeter meter;
+  meter.feed("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}");
+  EXPECT_EQ(meter.tokens(), 0U);
+  meter.finish();
+  EXPECT_EQ(meter.tokens(), 1U);
+}
+
 TEST(TokenMeter, IgnoresGarbage) {
   TokenMeter meter;
   meter.feed("data: not json\n\nevent: ping\n\ndata: {\"choices\":\"x\"}\n\n");

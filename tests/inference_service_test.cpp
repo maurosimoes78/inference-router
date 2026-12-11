@@ -6,6 +6,7 @@
 #include "ir/config/config.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
 #include "ir/server/inference_service.hpp"
+#include "test_support.hpp"
 
 namespace ir {
 namespace {
@@ -32,13 +33,14 @@ class ScriptedUpstream final : public UpstreamClient {
     return response;
   }
 
-  int post_stream(const Backend& backend, const std::string& path, const std::string& body,
-                  const ChunkSink& sink) override {
+  UpstreamResponse post_stream(const Backend& backend, const std::string& path,
+                               const std::string& body, const ChunkSink& sink) override {
     remember(backend, path, body);
+    if (stream_status < 200 || stream_status >= 300) return {stream_status, "overloaded", "text/plain"};
     for (const auto& chunk : chunks) {
       if (!sink(chunk)) break;
     }
-    return stream_status;
+    return {stream_status, "", "text/event-stream"};
   }
 
  private:
@@ -62,7 +64,7 @@ class InferenceServiceTest : public ::testing::Test {
   }
 
   static json chat(const std::string& text, bool stream = false) {
-    return {{"model", "auto"}, {"stream", stream}, {"messages", {{{"role", "user"}, {"content", text}}}}};
+    return test::chat_body(text, stream);
   }
 
   std::shared_ptr<ScriptedUpstream> upstream = std::make_shared<ScriptedUpstream>();
@@ -99,12 +101,12 @@ TEST_F(InferenceServiceTest, RelaysStreamAndMeasuresTokens) {
   EXPECT_TRUE(upstream->last_body.is_null());  // nothing sent during prepare
 
   std::string relayed;
-  const int status = service->execute_stream(prepared, [&](std::string_view chunk) {
+  const auto response = service->execute_stream(prepared, [&](std::string_view chunk) {
     relayed += chunk;
     return true;
   });
-  EXPECT_EQ(status, 200);
-  EXPECT_EQ(upstream->last_body["stream_options"]["include_usage"], true);
+  EXPECT_EQ(response.status, 200);
+  EXPECT_FALSE(upstream->last_body.contains("stream_options"));  // forwarded untouched
   EXPECT_NE(relayed.find("[DONE]"), std::string::npos);
 
   const auto point = metrics->snapshot().recent_requests.at(0);
@@ -115,8 +117,22 @@ TEST_F(InferenceServiceTest, RelaysStreamAndMeasuresTokens) {
 TEST_F(InferenceServiceTest, StopsRelayWhenClientGoesAway) {
   const auto prepared = service->prepare(chat("hi", true), ApiKind::ChatCompletions);
   int delivered = 0;
-  service->execute_stream(prepared, [&](std::string_view) { return ++delivered < 1; });
+  (void)service->execute_stream(prepared, [&](std::string_view) { return ++delivered < 1; });
   EXPECT_EQ(delivered, 1);
+}
+
+TEST_F(InferenceServiceTest, DoesNotRelayFailedStreamBody) {
+  upstream->stream_status = 503;
+  std::string relayed;
+  const auto response = service->execute_stream(
+      service->prepare(chat("hi", true), ApiKind::ChatCompletions), [&](std::string_view chunk) {
+        relayed += chunk;
+        return true;
+      });
+  EXPECT_EQ(response.status, 503);
+  EXPECT_EQ(response.body, "overloaded");
+  EXPECT_TRUE(relayed.empty());
+  EXPECT_EQ(metrics->snapshot().errors_total, 1U);
 }
 
 TEST_F(InferenceServiceTest, RecordsUnreachableBackendAsError) {

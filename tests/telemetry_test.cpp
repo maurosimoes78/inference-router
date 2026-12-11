@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <set>
 #include <sstream>
 #include <thread>
 
+#include "ir/config/config.hpp"
 #include "ir/metrics/metrics_hub.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
 #include "ir/telemetry/nvml_telemetry.hpp"
@@ -154,9 +156,26 @@ TEST(MockTelemetry, ProducesPlausibleVaryingReadings) {
   EXPECT_GT(temperatures.size(), 3U);
 }
 
+TEST(MockTelemetry, StressedProfileCrossesDefaultPressureLimits) {
+  MockTelemetry telemetry(MockTelemetry::Profile::stressed());
+  double vram = 0.0;
+  unsigned temperature = 0;
+  for (int i = 0; i < 120; ++i) {
+    const auto sample = telemetry.sample();
+    vram = std::max(vram, sample.max_vram_ratio());
+    temperature = std::max(temperature, sample.max_temperature_c());
+  }
+  const RoutingConfig defaults;
+  EXPECT_GT(vram, defaults.max_vram_ratio);
+  EXPECT_GT(temperature, defaults.max_temperature_c);
+}
+
 TEST(TelemetryFactory, BuildsEachMode) {
   std::ostringstream log;
   EXPECT_EQ(make_telemetry("mock", log)->name(), "mock");
+  EXPECT_EQ(make_telemetry("mock-stress", log)->name(), "mock");
+  EXPECT_TRUE(is_telemetry_mode("mock-stress"));
+  EXPECT_FALSE(is_telemetry_mode("bogus"));
   EXPECT_EQ(make_telemetry("none", log)->name(), "none");
   EXPECT_TRUE(make_telemetry("none", log)->sample().devices.empty());
   const auto automatic = make_telemetry("auto", log);
@@ -172,6 +191,7 @@ TEST(TelemetrySampler, PublishesSamplesAndCachesTheLatest) {
 
   EXPECT_FALSE(sampler.latest());
   sampler.start();
+  EXPECT_TRUE(sampler.latest());  // first reading is taken synchronously
   for (int i = 0; i < 200 && metrics->snapshot().gpu_history.size() < 3; ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }

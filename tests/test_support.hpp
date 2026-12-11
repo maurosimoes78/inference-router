@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 #include "ir/domain/chat_request.hpp"
 #include "ir/domain/gpu_sample.hpp"
 
@@ -12,6 +14,15 @@ inline ChatRequest user_prompt(std::string text, std::string model = "auto") {
   request.model = std::move(model);
   request.messages.push_back({"user", std::move(text)});
   return request;
+}
+
+// Body of a single-message chat completion request.
+inline nlohmann::json chat_body(const std::string& text, bool stream = false, int max_tokens = 8,
+                                const std::string& model = "auto") {
+  return {{"model", model},
+          {"stream", stream},
+          {"max_tokens", max_tokens},
+          {"messages", {{{"role", "user"}, {"content", text}}}}};
 }
 
 inline GpuSample gpu(double vram_ratio, unsigned temperature_c) {

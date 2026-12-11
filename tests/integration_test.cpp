@@ -10,6 +10,7 @@
 #include "ir/fake/fake_upstream_server.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
 #include "ir/server/proxy_server.hpp"
+#include "test_support.hpp"
 
 namespace ir {
 namespace {
@@ -58,11 +59,7 @@ class RouterEndToEnd : public ::testing::Test {
 
   static std::string chat(const std::string& text, bool stream = false, int max_tokens = 8,
                           const std::string& model = "auto") {
-    return json{{"model", model},
-                {"stream", stream},
-                {"max_tokens", max_tokens},
-                {"messages", {{{"role", "user"}, {"content", text}}}}}
-        .dump();
+    return test::chat_body(text, stream, max_tokens, model).dump();
   }
 
   FakeUpstreamServer light{fake("light-model")};
@@ -147,6 +144,11 @@ TEST_F(RouterEndToEnd, InvalidJsonIsBadRequest) {
   const auto res = client->Post("/v1/chat/completions", "{not json", "application/json");
   ASSERT_TRUE(res);
   EXPECT_EQ(res->status, 400);
+  const auto wrong_type = client->Post(
+      "/v1/chat/completions", R"({"messages":[{"role":"user","content":"x"}],"stream":"yes"})",
+      "application/json");
+  ASSERT_TRUE(wrong_type);
+  EXPECT_EQ(wrong_type->status, 400);
   const auto missing = client->Post("/v1/chat/completions", "{}", "application/json");
   ASSERT_TRUE(missing);
   EXPECT_EQ(missing->status, 400);

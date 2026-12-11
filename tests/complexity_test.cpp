@@ -36,7 +36,7 @@ TEST(HeuristicEstimator, AccountsForConversationDepth) {
   const HeuristicEstimator estimator;
   auto shallow = user_prompt("ok");
   auto deep = shallow;
-  for (int i = 0; i < 8; ++i) deep.messages.push_back({"assistant", "ok"});
+  for (int i = 0; i < 8; ++i) deep.messages.push_back({"user", "ok"});
   EXPECT_LT(estimator.estimate(shallow), estimator.estimate(deep));
 }
 
