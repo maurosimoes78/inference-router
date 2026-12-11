@@ -4,7 +4,6 @@
 // types, OpenAI error objects and server-sent event frames. A leaf: it
 // depends on nothing in the project.
 
-#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -31,14 +30,23 @@ inline std::string to_text(const nlohmann::json& value) {
 }
 
 // Length of the prefix of `stream` made of complete server-sent events, i.e.
-// up to and including the last blank line. The SSE spec allows "\n", "\r\n"
-// and "\r" line endings, so a blank line is any of "\n\n", "\r\n\r\n", "\r\r".
+// up to and including the last blank line. Each SSE line may end with "\n",
+// "\r\n" or "\r" independently, so a blank line is any two consecutive line
+// ends ("\n\n", "\r\n\r\n", "\n\r\n", "\r\r", ...).
 inline std::size_t complete_events_length(std::string_view stream) {
   std::size_t end = 0;
-  for (const std::string_view separator : {std::string_view("\n\n"), std::string_view("\r\n\r\n"),
-                                           std::string_view("\r\r")}) {
-    const auto at = stream.rfind(separator);
-    if (at != std::string_view::npos) end = std::max(end, at + separator.size());
+  bool line_empty = false;  // a line end was just seen
+  for (std::size_t i = 0; i < stream.size();) {
+    const char c = stream[i];
+    if (c != '\r' && c != '\n') {
+      line_empty = false;
+      ++i;
+      continue;
+    }
+    const std::size_t length = (c == '\r' && i + 1 < stream.size() && stream[i + 1] == '\n') ? 2 : 1;
+    i += length;
+    if (line_empty) end = i;
+    line_empty = true;
   }
   return end;
 }

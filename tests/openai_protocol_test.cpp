@@ -198,6 +198,9 @@ TEST(WireFormat, FindsCompleteEventsWithAnyLineEnding) {
   EXPECT_EQ(wire::complete_events_length("data: a\r\n\r\ndata: b"), 11U);
   EXPECT_EQ(wire::complete_events_length("data: a\r\rdata: b"), 9U);
   EXPECT_EQ(wire::complete_events_length("data: a\n"), 0U);
+  EXPECT_EQ(wire::complete_events_length("data: a\n\r\ndata: b"), 10U);  // mixed endings
+  EXPECT_EQ(wire::complete_events_length("data: a\n\rdata: b"), 9U);
+  EXPECT_EQ(wire::complete_events_length("a\n\nb\n\nc"), 6U);  // the last blank line wins
 }
 
 TEST(TokenMeter, AcceptsEveryLineEndingEvenWhenSplit) {
