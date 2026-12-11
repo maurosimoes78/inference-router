@@ -159,6 +159,22 @@ describe("ServerSentEventsSource", () => {
     }
   });
 
+  it("reports offline when a live stream fails after an earlier successful poll", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot() });
+      const { events, opened, states, unsubscribe } = setup(fetcher);
+      events.onerror?.();
+      await vi.advanceTimersByTimeAsync(5_000);  // a poll succeeded, then the stream reopens
+      opened[1].emit("metrics", snapshot());
+      opened[1].onerror?.();
+      expect(states[states.length - 1]).toBe("offline");
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("aborts the poll in flight on unsubscribe", async () => {
     let signal: AbortSignal | undefined;
     const fetcher = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {

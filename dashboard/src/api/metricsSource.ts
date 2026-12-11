@@ -93,6 +93,7 @@ export class ServerSentEventsSource implements MetricsSource {
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = undefined;
       polling?.abort();
+      lastPollOk = false;  // a later failure must be reported, not masked
     };
 
     const fail = () => {
