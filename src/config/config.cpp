@@ -42,9 +42,19 @@ Backend parse_backend(const json& entry, std::size_t index) {
   const auto tier = tier_from_string(read<std::string>(entry, "tier", "", where));
 
   if (backend.name.empty()) throw ConfigError(where + ".name is required");
-  // Built without TLS: local inference servers speak plain HTTP.
-  if (backend.base_url.rfind("http://", 0) != 0) {
+  // Built without TLS: local inference servers speak plain HTTP. The URL is
+  // scheme://host[:port]; the OpenAI paths are appended by the client, so a
+  // trailing "/" is dropped and any other path is rejected.
+  constexpr std::string_view scheme = "http://";
+  if (backend.base_url.rfind(scheme, 0) != 0) {
     throw ConfigError(where + ".url must start with http://");
+  }
+  while (backend.base_url.size() > scheme.size() && backend.base_url.back() == '/') {
+    backend.base_url.pop_back();
+  }
+  const auto authority = std::string_view(backend.base_url).substr(scheme.size());
+  if (authority.empty() || authority.find('/') != std::string_view::npos) {
+    throw ConfigError(where + ".url must be http://host[:port] without a path (drop \"/v1\")");
   }
   if (!tier) throw ConfigError(where + ".tier must be \"light\" or \"heavy\"");
   backend.tier = *tier;
@@ -111,7 +121,7 @@ Config parse_config(const json& document) {
   const auto& telemetry = section(document, "telemetry");
   config.telemetry_mode = read<std::string>(telemetry, "mode", config.telemetry_mode, "telemetry");
   if (!is_telemetry_mode(config.telemetry_mode)) {
-    throw ConfigError("telemetry.mode must be auto, nvml, mock, mock-stress or none");
+    throw ConfigError("telemetry.mode must be one of: " + telemetry_modes_text(", "));
   }
   config.telemetry_interval =
       millis(telemetry, "interval_ms", config.telemetry_interval, "telemetry");
@@ -124,13 +134,15 @@ Config parse_config(const json& document) {
   return config;
 }
 
-Config load_config(const std::string& path) {
+json load_config_document(const std::string& path) {
   std::ifstream file(path);
   if (!file) throw ConfigError("cannot open configuration file: " + path);
-  const auto document = json::parse(file, nullptr, false, /*ignore_comments=*/true);
+  auto document = json::parse(file, nullptr, false, /*ignore_comments=*/true);
   if (document.is_discarded()) throw ConfigError("configuration is not valid JSON: " + path);
-  return parse_config(document);
+  return document;
 }
+
+Config load_config(const std::string& path) { return parse_config(load_config_document(path)); }
 
 std::unique_ptr<RoutingPolicy> build_policy_chain(const RoutingConfig& routing,
                                                   std::shared_ptr<const BackendRegistry> registry) {

@@ -13,7 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "cli_main.hpp"
-#include "ir/upstream/upstream_client.hpp"
+#include "ir/upstream/httplib_upstream.hpp"
 
 namespace {
 
@@ -75,11 +75,11 @@ int run(const CliArgs& args) {
       while (next.fetch_add(1) < total) {
         const bool stream = streamed(rng);
         const auto body = make_body(rng, stream).dump();
-        const int status =
+        const auto response =
             stream ? client.post_stream(router, "/v1/chat/completions", body,
-                                        [](std::string_view) { return true; }).status
-                   : client.post(router, "/v1/chat/completions", body).status;
-        if (status < 200 || status >= 300) ++failures;
+                                        [](std::string_view) { return true; })
+                   : client.post(router, "/v1/chat/completions", body);
+        if (!response.ok()) ++failures;
       }
     });
   }

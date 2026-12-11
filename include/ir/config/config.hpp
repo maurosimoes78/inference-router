@@ -44,6 +44,9 @@ struct Config {
 Config parse_config(const nlohmann::json& document);
 Config load_config(const std::string& path);
 
+// The file as JSON (comments allowed), before validation. Throws ConfigError.
+nlohmann::json load_config_document(const std::string& path);
+
 // Factory: the routing chain described by the configuration, in the order
 // pinned model -> GPU pressure -> complexity threshold -> fallback.
 std::unique_ptr<RoutingPolicy> build_policy_chain(const RoutingConfig& routing,

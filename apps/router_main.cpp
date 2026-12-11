@@ -1,5 +1,6 @@
-// Composition root: the only place where concrete classes are chosen and
-// wired together. Everything else depends on interfaces.
+// Composition root: picks the configured strategies, adapters and observers
+// and wires them together; the routing chain itself comes from the
+// configuration factory (build_policy_chain).
 #include <chrono>
 #include <iostream>
 
@@ -17,35 +18,40 @@
 #include "ir/server/proxy_server.hpp"
 #include "ir/telemetry/telemetry_factory.hpp"
 #include "ir/telemetry/telemetry_sampler.hpp"
-#include "ir/upstream/upstream_client.hpp"
+#include "ir/upstream/httplib_upstream.hpp"
 
 namespace {
 
-const char* kUsage = R"(usage: inference-router [options]
+std::string usage() {
+  return R"(usage: inference-router [options]
   --config <file>      JSON configuration (see config/router.example.json)
   --host <address>     listen address (overrides the configuration)
   --port <port>        listen port (overrides the configuration)
-  --telemetry <mode>   auto | nvml | mock | none
+  --telemetry <mode>   )" + ir::telemetry_modes_text() + R"(
   --dashboard <dir>    serve the built dashboard from this directory
   --quiet              do not print one line per request
 )";
+}
 
 // Two local backends, matching scripts/demo.*, so the router runs without a file.
-ir::Config default_config() {
-  return ir::parse_config(nlohmann::json::parse(R"({
+nlohmann::json default_document() {
+  return nlohmann::json::parse(R"({
     "backends": [
       {"name": "light", "tier": "light", "url": "http://127.0.0.1:9001", "model": "light-model"},
       {"name": "heavy", "tier": "heavy", "url": "http://127.0.0.1:9002", "model": "heavy-model"}
-    ]})"));
+    ]})");
 }
 
+// Command-line overrides are written into the document so they go through
+// the same validation as the file.
 ir::Config resolve_config(const CliArgs& args) {
-  auto config = args.has("config") ? ir::load_config(args.get("config", "")) : default_config();
-  config.host = args.get("host", config.host);
-  config.port = args.get_int("port", config.port);
-  config.telemetry_mode = args.get("telemetry", config.telemetry_mode);
-  config.dashboard_dir = args.get("dashboard", config.dashboard_dir);
-  return config;
+  auto document = args.has("config") ? ir::load_config_document(args.get("config", ""))
+                                     : default_document();
+  if (args.has("host")) document["listen"]["host"] = args.get("host", "");
+  if (args.has("port")) document["listen"]["port"] = args.get_int("port", 0);
+  if (args.has("telemetry")) document["telemetry"]["mode"] = args.get("telemetry", "");
+  if (args.has("dashboard")) document["dashboard_dir"] = args.get("dashboard", "");
+  return ir::parse_config(document);
 }
 
 int run(const CliArgs& args) {
@@ -92,4 +98,4 @@ int run(const CliArgs& args) {
 
 }  // namespace
 
-int main(int argc, char** argv) { return run_cli(argc, argv, kUsage, run); }
+int main(int argc, char** argv) { return run_cli(argc, argv, usage(), run); }

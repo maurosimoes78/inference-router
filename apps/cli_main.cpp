@@ -3,7 +3,7 @@
 #include <exception>
 #include <iostream>
 
-int run_cli(int argc, char** argv, const char* usage,
+int run_cli(int argc, char** argv, const std::string& usage,
             const std::function<int(const CliArgs&)>& body) {
   try {
     const CliArgs args(argc, argv);
