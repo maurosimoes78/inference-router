@@ -5,7 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "cli_args.hpp"
+#include "cli_main.hpp"
 #include "shutdown_signal.hpp"
 #include "ir/complexity/complexity_estimator.hpp"
 #include "ir/config/config.hpp"
@@ -92,16 +92,4 @@ int run(const CliArgs& args) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
-  try {
-    const CliArgs args(argc, argv);
-    if (args.has("help")) {
-      std::cout << kUsage;
-      return 0;
-    }
-    return run(args);
-  } catch (const std::exception& error) {
-    std::cerr << "error: " << error.what() << '\n' << kUsage;
-    return 1;
-  }
-}
+int main(int argc, char** argv) { return run_cli(argc, argv, kUsage, run); }
