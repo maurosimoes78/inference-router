@@ -4,12 +4,10 @@
 #include <cmath>
 #include <numeric>
 
+#include "ir/domain/epoch.hpp"
+
 namespace ir {
 namespace {
-
-std::int64_t epoch_ms(std::chrono::system_clock::time_point at) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
-}
 
 template <typename T>
 void push_bounded(std::deque<T>& queue, T value, std::size_t capacity) {
@@ -64,7 +62,7 @@ void RollingMetrics::on_request(const RequestRecord& record) {
   }
 
   push_bounded(recent_,
-               RequestPoint{epoch_ms(record.finished_at), record.backend, record.tier,
+               RequestPoint{to_epoch_ms(record.finished_at), record.backend, record.tier,
                             record.complexity, record.latency_ms, record.time_to_first_token_ms,
                             record.tokens_per_second, record.completion_tokens, record.streamed,
                             record.ok()},

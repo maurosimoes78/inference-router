@@ -5,18 +5,11 @@
 
 #include "ir/complexity/complexity_estimator.hpp"
 #include "ir/domain/backend.hpp"
+#include "ir/domain/gpu_snapshot_source.hpp"
 #include "ir/routing/backend_registry.hpp"
 #include "ir/routing/routing_policy.hpp"
 
 namespace ir {
-
-// Read side of the telemetry, so the router does not depend on how samples
-// are produced (Interface Segregation).
-class GpuSnapshotSource {
- public:
-  virtual ~GpuSnapshotSource() = default;
-  [[nodiscard]] virtual std::optional<GpuSample> latest() const = 0;
-};
 
 struct RoutedRequest {
   Backend backend;
