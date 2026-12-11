@@ -4,6 +4,7 @@
 
 #include "ir/complexity/length_estimator.hpp"
 #include "ir/config/config.hpp"
+#include "ir/routing/policy_chain_factory.hpp"
 #include "ir/metrics/rolling_metrics.hpp"
 #include "ir/server/inference_service.hpp"
 #include "test_support.hpp"
