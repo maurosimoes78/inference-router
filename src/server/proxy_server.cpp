@@ -154,24 +154,40 @@ struct ProxyServer::Impl {
   // Runs on the HTTP thread after the headers were sent, where an exception
   // would terminate the process, so every failure becomes an SSE error event.
   // The 200 status is already on the wire at this point; clients learn about
-  // an upstream failure from that final event.
+  // an upstream failure from that final event. Only whole events are relayed:
+  // a stream cut mid-event never reaches the client as a broken event. When
+  // the router stops, open streams are cancelled with an error event.
   void relay_stream(const PreparedRequest& prepared, httplib::DataSink& sink) {
+    std::string pending;  // bytes after the last complete event
+    const auto flush_events = [&](bool everything) {
+      const auto end = everything ? pending.size() : pending.rfind("\n\n");
+      if (end == std::string::npos || end == 0) return true;
+      const auto length = everything ? end : end + 2;
+      const bool written = sink.write(pending.data(), length);
+      pending.erase(0, length);
+      return written;
+    };
+
     std::string failure;
-    bool between_events = true;  // the last relayed bytes closed an event
     try {
       const auto upstream = service->execute_stream(prepared, [&](std::string_view chunk) {
-        if (!chunk.empty()) between_events = chunk.size() >= 2 && chunk.substr(chunk.size() - 2) == "\n\n";
-        return sink.write(chunk.data(), chunk.size());
+        if (stop().stopping()) return false;
+        pending.append(chunk);
+        return flush_events(false);
       });
-      if (!upstream.ok()) failure = upstream_failure(prepared.route.backend, upstream);
+      if (stop().stopping()) {
+        failure = "router is shutting down";
+      } else if (!upstream.ok()) {
+        failure = upstream_failure(prepared.route.backend, upstream);
+      } else {
+        flush_events(true);  // a final event without its blank line
+      }
     } catch (const std::exception& error) {
       failure = error.what();
     } catch (...) {
       failure = "internal error";
     }
     if (!failure.empty()) {
-      // A stream cut mid-event would glue the error onto a broken line.
-      if (!between_events) sink.write("\n\n", 2);
       net::write_event(sink, wire::to_text(wire::error_body(failure, wire::kUpstreamError)));
     }
     sink.done();
