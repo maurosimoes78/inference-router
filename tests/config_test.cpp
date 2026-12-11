@@ -82,6 +82,15 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidCase{"https url", R"({"backends":[{"name":"a","tier":"light","url":"https://x"}]})"},
         InvalidCase{"url path", R"({"backends":[{"name":"a","tier":"light","url":"http://x:8000/v1"}]})"},
         InvalidCase{"url empty host", R"({"backends":[{"name":"a","tier":"light","url":"http://"}]})"},
+        InvalidCase{"url bad port", R"({"backends":[{"name":"a","tier":"light","url":"http://h:abc"}]})"},
+        InvalidCase{"url huge port", R"({"backends":[{"name":"a","tier":"light","url":"http://h:99999"}]})"},
+        InvalidCase{"url query", R"({"backends":[{"name":"a","tier":"light","url":"http://h?x"}]})"},
+        InvalidCase{"url userinfo", R"({"backends":[{"name":"a","tier":"light","url":"http://u@h"}]})"},
+        InvalidCase{"float port", R"({"listen":{"port":80.5}})"},
+        InvalidCase{"bool port", R"({"listen":{"port":true}})"},
+        InvalidCase{"wrapping port", R"({"listen":{"port":4294975488}})"},
+        InvalidCase{"empty host", R"({"listen":{"host":""}})"},
+        InvalidCase{"huge timeout", R"({"upstream":{"read_timeout_ms":1e30}})"},
         InvalidCase{"estimator", R"({"routing":{"estimator":"oracle"}})"},
         InvalidCase{"vram ratio", R"({"routing":{"gpu_pressure":{"max_vram_ratio":1.5}}})"},
         InvalidCase{"temperature", R"({"routing":{"gpu_pressure":{"max_temperature_c":-1}}})"},
@@ -101,6 +110,28 @@ INSTANTIATE_TEST_SUITE_P(
       }
       return name;
     });
+
+TEST(Config, OverridesGoThroughValidation) {
+  auto document = minimal();
+  override_setting(document, "listen", "port", 9100);
+  override_setting(document, "", "dashboard_dir", "dist");
+  const auto config = parse_config(document);
+  EXPECT_EQ(config.port, 9100);
+  EXPECT_EQ(config.dashboard_dir, "dist");
+
+  override_setting(document, "listen", "port", 70000);
+  EXPECT_THROW(parse_config(document), ConfigError);
+
+  document["telemetry"] = 5;
+  EXPECT_THROW(override_setting(document, "telemetry", "mode", "mock"), ConfigError);
+}
+
+TEST(Config, AcceptsHostPortAndBracketedIpv6) {
+  auto document = minimal();
+  document["backends"][0]["url"] = "http://[::1]:8081";
+  document["backends"][1]["url"] = "http://gpu-box.local";
+  EXPECT_NO_THROW(parse_config(document));
+}
 
 TEST(Config, LoadReportsMissingFile) {
   EXPECT_THROW(load_config("does-not-exist.json"), ConfigError);

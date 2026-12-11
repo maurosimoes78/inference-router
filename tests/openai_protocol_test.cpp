@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include "ir/upstream/openai_protocol.hpp"
+#include "test_support.hpp"
 
 namespace ir {
 namespace {
@@ -69,8 +70,8 @@ TEST(CompletionTokens, EstimatesWithoutUsage) {
 
 TEST(TokenMeter, CountsDeltasAcrossArbitraryChunkBoundaries) {
   const std::string stream =
-      "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"
-      "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n"
+      "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
+      test::content_delta("Hel") +
       "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\r\n\r\n"
       ": keep-alive comment\n\n"
       "data: {\"choices\":[{\"text\":\"!\"}]}\n\n"
@@ -89,7 +90,7 @@ TEST(TokenMeter, CountsDeltasAcrossArbitraryChunkBoundaries) {
 
 TEST(TokenMeter, ReportedUsageOverridesDeltaCount) {
   TokenMeter meter;
-  meter.feed("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n");
+  meter.feed(test::content_delta("a"));
   meter.feed("data: {\"choices\":[],\"usage\":{\"completion_tokens\":5}}\n\n");
   EXPECT_EQ(meter.tokens(), 5U);
 }
@@ -99,8 +100,8 @@ TEST(TokenMeter, RecordsTimeOfFirstContent) {
   const auto t0 = Clock::now();
   meter.feed("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n", t0);
   EXPECT_FALSE(meter.first_token_at());
-  meter.feed("data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n", t0 + std::chrono::seconds(1));
-  meter.feed("data: {\"choices\":[{\"delta\":{\"content\":\"y\"}}]}\n\n", t0 + std::chrono::seconds(2));
+  meter.feed(test::content_delta("x"), t0 + std::chrono::seconds(1));
+  meter.feed(test::content_delta("y"), t0 + std::chrono::seconds(2));
   EXPECT_EQ(*meter.first_token_at(), t0 + std::chrono::seconds(1));
 }
 
@@ -125,7 +126,7 @@ TEST(TokenMeter, CountsReasoningAndToolCallDeltas) {
 TEST(TokenMeter, MeasuresDecodeSpeedBetweenFirstAndLastDelta) {
   TokenMeter meter;
   const auto t0 = Clock::now();
-  const std::string delta = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n";
+  const std::string delta = test::content_delta("x");
   for (int i = 0; i < 11; ++i) meter.feed(delta, t0 + std::chrono::milliseconds(100 * i));
   ASSERT_TRUE(meter.tokens_per_second());
   EXPECT_DOUBLE_EQ(*meter.tokens_per_second(), 10.0);  // 10 intervals over 1 s
@@ -137,8 +138,7 @@ TEST(TokenMeter, MeasuresDecodeSpeedBetweenFirstAndLastDelta) {
 TEST(TokenMeter, DoesNotGuessSpeedFromABurst) {
   TokenMeter meter;
   const auto t0 = Clock::now();
-  meter.feed("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"
-             "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\n"
+  meter.feed(test::content_delta("a") + test::content_delta("b") +
              "data: {\"choices\":[],\"usage\":{\"completion_tokens\":300}}\n\n",
              t0);
   EXPECT_FALSE(meter.tokens_per_second());

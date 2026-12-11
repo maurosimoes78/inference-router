@@ -142,8 +142,8 @@ TEST(NvmlLive, ReadsRealDeviceWhenAvailable) {
   EXPECT_LE(device.utilization_pct, 100U);
 }
 
-TEST(MockTelemetry, ProducesPlausibleVaryingReadings) {
-  MockTelemetry telemetry;
+TEST(SimulatedTelemetry, ProducesPlausibleVaryingReadings) {
+  SimulatedTelemetry telemetry;
   std::set<unsigned> temperatures;
   for (int i = 0; i < 50; ++i) {
     const auto sample = telemetry.sample();
@@ -157,8 +157,8 @@ TEST(MockTelemetry, ProducesPlausibleVaryingReadings) {
   EXPECT_GT(temperatures.size(), 3U);
 }
 
-TEST(MockTelemetry, StressedProfileCrossesDefaultPressureLimits) {
-  MockTelemetry telemetry(MockTelemetry::Profile::stressed());
+TEST(SimulatedTelemetry, StressedProfileCrossesDefaultPressureLimits) {
+  SimulatedTelemetry telemetry(SimulatedTelemetry::Profile::stressed());
   double vram = 0.0;
   unsigned temperature = 0;
   for (int i = 0; i < 120; ++i) {
@@ -188,7 +188,7 @@ TEST(TelemetrySampler, PublishesSamplesAndCachesTheLatest) {
   auto hub = std::make_shared<MetricsHub>();
   auto metrics = std::make_shared<RollingMetrics>();
   hub->subscribe(metrics);
-  TelemetrySampler sampler(std::make_unique<MockTelemetry>(), hub, std::chrono::milliseconds(5));
+  TelemetrySampler sampler(std::make_unique<SimulatedTelemetry>(), hub, std::chrono::milliseconds(5));
 
   EXPECT_FALSE(sampler.latest());
   sampler.start();

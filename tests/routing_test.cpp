@@ -10,13 +10,8 @@ namespace ir {
 namespace {
 
 using test::gpu;
+using test::two_tiers;
 using test::user_prompt;
-
-std::shared_ptr<const BackendRegistry> two_tiers() {
-  return std::make_shared<const BackendRegistry>(std::vector<Backend>{
-      {"small", Tier::Light, "http://127.0.0.1:1", "small-model"},
-      {"big", Tier::Heavy, "http://127.0.0.1:2", "big-model"}});
-}
 
 class FixedGpu final : public GpuSnapshotSource {
  public:

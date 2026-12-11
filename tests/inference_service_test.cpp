@@ -18,8 +18,7 @@ class ScriptedUpstream final : public UpstreamClient {
  public:
   UpstreamResponse response{200, R"({"choices":[{"message":{"content":"ok"}}],"usage":{"completion_tokens":7}})",
                             "application/json"};
-  std::vector<std::string> chunks{"data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n",
-                                  "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\n",
+  std::vector<std::string> chunks{test::content_delta("a"), test::content_delta("b"),
                                   "data: [DONE]\n\n"};
   int stream_status = 200;
 
@@ -54,9 +53,7 @@ class ScriptedUpstream final : public UpstreamClient {
 class InferenceServiceTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    auto registry = std::make_shared<const BackendRegistry>(std::vector<Backend>{
-        {"small", Tier::Light, "http://127.0.0.1:1", "small-model"},
-        {"big", Tier::Heavy, "http://127.0.0.1:2", "big-model"}});
+    auto registry = test::two_tiers();
     auto router = std::make_shared<const Router>(std::make_shared<LengthEstimator>(20),
                                                  build_policy_chain({}, registry), registry);
     hub->subscribe(metrics);
@@ -142,6 +139,20 @@ TEST_F(InferenceServiceTest, LeavesFirstTokenTimeEmptyWithoutOutput) {
   const auto snapshot = metrics->snapshot();
   EXPECT_DOUBLE_EQ(snapshot.recent_requests.at(0).time_to_first_token_ms, 0.0);
   EXPECT_DOUBLE_EQ(snapshot.time_to_first_token_p50_ms, 0.0);
+}
+
+TEST_F(InferenceServiceTest, ClientDisconnectIsNotABackendError) {
+  upstream->stream_status = kClientClosedRequest;
+  (void)service->execute_stream(service->prepare(chat("hi", true), ApiKind::ChatCompletions),
+                                [](std::string_view) { return true; });
+  const auto snapshot = metrics->snapshot();
+  EXPECT_EQ(snapshot.requests_total, 1U);
+  EXPECT_EQ(snapshot.errors_total, 0U);
+}
+
+TEST_F(InferenceServiceTest, BufferedRequestsHaveNoFirstTokenTime) {
+  (void)service->execute(service->prepare(chat("hi"), ApiKind::ChatCompletions));
+  EXPECT_DOUBLE_EQ(metrics->snapshot().recent_requests.at(0).time_to_first_token_ms, 0.0);
 }
 
 TEST_F(InferenceServiceTest, RecordsUnreachableBackendAsError) {
