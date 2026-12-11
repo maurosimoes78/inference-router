@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -15,6 +16,12 @@ struct UpstreamResponse {
   std::string content_type;
 
   [[nodiscard]] bool ok() const noexcept { return is_success_status(status); }
+};
+
+// Connection limits for any UpstreamClient.
+struct UpstreamTimeouts {
+  std::chrono::milliseconds connect{2000};
+  std::chrono::milliseconds read{120000};
 };
 
 // Port to the upstream servers. The application layer talks to this

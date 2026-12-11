@@ -15,6 +15,10 @@ httplib::Client make_client(const Backend& backend, const HttplibUpstream::Timeo
   return client;
 }
 
+UpstreamResponse unreachable(const httplib::Result& result) {
+  return UpstreamResponse{0, httplib::to_string(result.error()), net::kTextType};
+}
+
 }  // namespace
 
 HttplibUpstream::HttplibUpstream() : HttplibUpstream(Timeouts{}) {}
@@ -25,9 +29,9 @@ UpstreamResponse HttplibUpstream::post(const Backend& backend, const std::string
                                        const std::string& body) {
   auto client = make_client(backend, timeouts_);
   const auto result = client.Post(path, body, net::kJsonType);
-  if (!result) return UpstreamResponse{0, httplib::to_string(result.error()), net::kTextType};
+  if (!result) return unreachable(result);
   return UpstreamResponse{result->status, result->body,
-                          result->get_header_value("Content-Type")};
+                          result->get_header_value(net::kContentTypeHeader)};
 }
 
 UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std::string& path,
@@ -38,13 +42,13 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
   request.method = "POST";
   request.path = path;
   request.body = body;
-  request.set_header("Content-Type", net::kJsonType);
+  request.set_header(net::kContentTypeHeader, net::kJsonType);
   request.set_header("Accept", net::kEventStreamType);
 
   UpstreamResponse response;
   request.response_handler = [&response](const httplib::Response& head) {
     response.status = head.status;
-    response.content_type = head.get_header_value("Content-Type");
+    response.content_type = head.get_header_value(net::kContentTypeHeader);
     return true;
   };
   request.content_receiver = [&response, &sink](const char* data, std::size_t length,
@@ -60,7 +64,7 @@ UpstreamResponse HttplibUpstream::post_stream(const Backend& backend, const std:
   if (!result && result.error() == httplib::Error::Canceled) {
     return UpstreamResponse{kClientClosedRequest, "client closed request", net::kTextType};
   }
-  if (!result) return UpstreamResponse{0, httplib::to_string(result.error()), net::kTextType};
+  if (!result) return unreachable(result);
   return response;
 }
 
