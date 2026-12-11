@@ -8,7 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "ir/complexity/complexity_estimator.hpp"
+#include "ir/complexity/estimator_factory.hpp"
 #include "ir/routing/policies.hpp"
 #include "ir/telemetry/telemetry_factory.hpp"
 
@@ -68,20 +68,7 @@ Backend parse_backend(const json& entry, std::size_t index) {
   const auto tier = tier_from_string(read<std::string>(entry, "tier", "", where));
 
   if (backend.name.empty()) throw ConfigError(where + ".name is required");
-  // Built without TLS: local inference servers speak plain HTTP. The URL is
-  // http://host[:port] (the OpenAI paths are appended by the client); a
-  // trailing "/" is dropped and anything else the HTTP client cannot parse
-  // is rejected here rather than failing on every request.
-  while (backend.base_url.size() > 1 && backend.base_url.back() == '/') backend.base_url.pop_back();
-  static const std::regex kUrl(R"(http://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:([0-9]{1,5}))?)");
-  std::smatch match;
-  if (!std::regex_match(backend.base_url, match, kUrl)) {
-    throw ConfigError(where + ".url must be http://host[:port] without a path (drop \"/v1\")");
-  }
-  if (match[3].matched) {
-    const int port = std::stoi(match[3].str());
-    if (port < 1 || port > 65535) throw ConfigError(where + ".url has an invalid port");
-  }
+  backend.base_url = normalize_base_url(std::move(backend.base_url), where + ".url");
   if (!tier) throw ConfigError(where + ".tier must be \"light\" or \"heavy\"");
   backend.tier = *tier;
   return backend;
@@ -94,6 +81,24 @@ std::chrono::milliseconds millis(const json& object, const char* key,
 }
 
 }  // namespace
+
+// Built without TLS: local inference servers speak plain HTTP. The URL is
+// http://host[:port] (the OpenAI paths are appended by the client); a
+// trailing "/" is dropped and anything the HTTP client cannot parse is
+// rejected here rather than failing on every request.
+std::string normalize_base_url(std::string url, const std::string& what) {
+  while (url.size() > 1 && url.back() == '/') url.pop_back();
+  static const std::regex kUrl(R"(http://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(:([0-9]{1,5}))?)");
+  std::smatch match;
+  if (!std::regex_match(url, match, kUrl)) {
+    throw ConfigError(what + " must be http://host[:port] without a path (drop \"/v1\")");
+  }
+  if (match[3].matched) {
+    const int port = std::stoi(match[3].str());
+    if (port < 1 || port > 65535) throw ConfigError(what + " has an invalid port");
+  }
+  return url;
+}
 
 Config parse_config(const json& document) {
   if (!document.is_object()) throw ConfigError("configuration must be a JSON object");
@@ -125,11 +130,7 @@ Config parse_config(const json& document) {
   if (r.complexity_threshold < 0.0 || r.complexity_threshold > 1.0) {
     throw ConfigError("routing.complexity_threshold must be within [0, 1]");
   }
-  try {
-    (void)make_estimator(r.estimator);
-  } catch (const std::invalid_argument& error) {
-    throw ConfigError(std::string("routing.estimator: ") + error.what());
-  }
+  if (!is_estimator(r.estimator)) throw ConfigError("routing.estimator: unknown estimator " + r.estimator);
   const auto& pressure = section(routing, "gpu_pressure", "routing");
   r.gpu_pressure_enabled = read<bool>(pressure, "enabled", r.gpu_pressure_enabled, "routing.gpu_pressure");
   r.max_vram_ratio = read<double>(pressure, "max_vram_ratio", r.max_vram_ratio, "routing.gpu_pressure");

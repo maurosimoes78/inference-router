@@ -41,6 +41,10 @@ struct Config {
   std::string dashboard_dir;
 };
 
+// Checks a backend base URL (http://host[:port], no path), drops trailing
+// slashes and returns it. Throws ConfigError naming `what`.
+std::string normalize_base_url(std::string url, const std::string& what);
+
 // Validates and converts the JSON configuration. Throws ConfigError with the
 // offending field on any problem.
 Config parse_config(const nlohmann::json& document);

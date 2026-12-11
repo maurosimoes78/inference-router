@@ -14,6 +14,7 @@
 
 #include "cli_main.hpp"
 #include "ir/upstream/httplib_upstream.hpp"
+#include "ir/config/config.hpp"
 #include "ir/server/api_paths.hpp"
 #include "ir/upstream/openai_protocol.hpp"
 
@@ -65,7 +66,10 @@ json make_body(std::mt19937& rng, bool stream) {
 }
 
 int run(const CliArgs& args) {
-  const ir::Backend router{"router", ir::Tier::Light, args.get("url", "http://127.0.0.1:8080"), ""};
+  // Validated here, with a message, rather than failing inside a worker thread.
+  const ir::Backend router{"router", ir::Tier::Light,
+                           ir::normalize_base_url(args.get("url", "http://127.0.0.1:8080"), "--url"),
+                           ""};
   const int total = args.get_int("requests", 40);
   const int concurrency = args.get_int("concurrency", 4);
   const double stream_ratio = args.get_double("stream-ratio", 0.5);
@@ -78,9 +82,6 @@ int run(const CliArgs& args) {
   }
   const auto seed = static_cast<unsigned>(args.get_int("seed", 7));
 
-  // Fail here, with a message, rather than inside a worker thread.
-  httplib::Client probe(router.base_url);
-  if (!probe.is_valid()) throw std::invalid_argument("--url is not a valid http://host:port URL");
 
   std::atomic<int> next{0};
   std::atomic<int> failures{0};
@@ -94,12 +95,17 @@ int run(const CliArgs& args) {
         const bool stream = streamed(rng);
         const auto body = make_body(rng, stream).dump();
         // A failed stream still answers 200 and ends with an error event.
+        // The key may straddle two network reads, so the end of the previous
+        // read is searched together with the next one.
         bool stream_error = false;
+        std::string tail;
         const auto response =
             stream ? client.post_stream(router, kChatPath, body,
-                                        [&stream_error](std::string_view chunk) {
+                                        [&stream_error, &tail](std::string_view chunk) {
+                                          tail.append(chunk);
                                           stream_error = stream_error ||
-                                                         chunk.find(kErrorKey) != std::string_view::npos;
+                                                         tail.find(kErrorKey) != std::string::npos;
+                                          tail.erase(0, tail.size() - std::min(tail.size(), kErrorKey.size()));
                                           return true;
                                         })
                    : client.post(router, kChatPath, body);

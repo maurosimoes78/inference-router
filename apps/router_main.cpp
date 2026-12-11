@@ -8,7 +8,7 @@
 
 #include "cli_main.hpp"
 #include "shutdown_signal.hpp"
-#include "ir/complexity/complexity_estimator.hpp"
+#include "ir/complexity/estimator_factory.hpp"
 #include "ir/config/config.hpp"
 #include "ir/metrics/log_observer.hpp"
 #include "ir/metrics/metrics_hub.hpp"
