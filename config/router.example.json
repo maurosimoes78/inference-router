@@ -1,0 +1,18 @@
+{
+  "listen": { "host": "127.0.0.1", "port": 8080 },
+
+  "backends": [
+    { "name": "light", "tier": "light", "url": "http://127.0.0.1:9001", "model": "light-model" },
+    { "name": "heavy", "tier": "heavy", "url": "http://127.0.0.1:9002", "model": "heavy-model" }
+  ],
+
+  "routing": {
+    "estimator": "heuristic",
+    "complexity_threshold": 0.3,
+    "gpu_pressure": { "enabled": true, "max_vram_ratio": 0.92, "max_temperature_c": 85 }
+  },
+
+  "telemetry": { "mode": "auto", "interval_ms": 1000 },
+  "upstream": { "connect_timeout_ms": 2000, "read_timeout_ms": 120000 },
+  "dashboard_dir": ""
+}

@@ -1,0 +1,16 @@
+{
+  "listen": { "host": "127.0.0.1", "port": 8080 },
+
+  "backends": [
+    { "name": "qwen-1.5b", "tier": "light", "url": "http://127.0.0.1:8081", "model": "qwen2.5-1.5b-instruct" },
+    { "name": "qwen-14b", "tier": "heavy", "url": "http://127.0.0.1:8082", "model": "qwen2.5-14b-instruct" }
+  ],
+
+  "routing": {
+    "estimator": "heuristic",
+    "complexity_threshold": 0.3,
+    "gpu_pressure": { "enabled": true, "max_vram_ratio": 0.95, "max_temperature_c": 83 }
+  },
+
+  "telemetry": { "mode": "nvml", "interval_ms": 500 }
+}
