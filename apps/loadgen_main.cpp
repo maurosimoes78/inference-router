@@ -22,6 +22,7 @@ namespace {
 using nlohmann::json;
 
 constexpr int kMaxConcurrency = 256;
+constexpr std::string_view kErrorKey = R"("error":)";
 
 const std::string kChatPath(ir::upstream_path(ir::ApiKind::ChatCompletions));
 
@@ -77,22 +78,40 @@ int run(const CliArgs& args) {
   }
   const auto seed = static_cast<unsigned>(args.get_int("seed", 7));
 
+  // Fail here, with a message, rather than inside a worker thread.
+  httplib::Client probe(router.base_url);
+  if (!probe.is_valid()) throw std::invalid_argument("--url is not a valid http://host:port URL");
+
   std::atomic<int> next{0};
   std::atomic<int> failures{0};
   std::vector<std::jthread> clients;  // joined on every path, exceptions included
   for (int c = 0; c < concurrency; ++c) {
-    clients.emplace_back([&, c] {
+    const auto work = [&, c] {
       std::mt19937 rng(seed + static_cast<unsigned>(c));
       std::bernoulli_distribution streamed(stream_ratio);
       ir::HttplibUpstream client;
       while (next.fetch_add(1) < total) {
         const bool stream = streamed(rng);
         const auto body = make_body(rng, stream).dump();
+        // A failed stream still answers 200 and ends with an error event.
+        bool stream_error = false;
         const auto response =
             stream ? client.post_stream(router, kChatPath, body,
-                                        [](std::string_view) { return true; })
+                                        [&stream_error](std::string_view chunk) {
+                                          stream_error = stream_error ||
+                                                         chunk.find(kErrorKey) != std::string_view::npos;
+                                          return true;
+                                        })
                    : client.post(router, kChatPath, body);
-        if (!response.ok()) ++failures;
+        if (!response.ok() || stream_error) ++failures;
+      }
+    };
+    // An exception must not escape a thread (std::terminate): count it instead.
+    clients.emplace_back([work, &failures] {
+      try {
+        work();
+      } catch (const std::exception&) {
+        ++failures;
       }
     });
   }
