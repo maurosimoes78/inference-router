@@ -7,8 +7,8 @@
 #include <optional>
 #include <thread>
 
+#include "ir/domain/gpu_snapshot_source.hpp"
 #include "ir/metrics/metrics_hub.hpp"
-#include "ir/routing/router.hpp"
 #include "ir/telemetry/gpu_telemetry.hpp"
 
 namespace ir {
@@ -28,7 +28,8 @@ class TelemetrySampler final : public GpuSnapshotSource {
   void start();
   void stop();
 
-  // Takes one sample synchronously (also used by start()).
+  // Takes one sample synchronously. start() takes the first one this way;
+  // do not call it while the background thread runs.
   void sample_once();
 
   [[nodiscard]] std::optional<GpuSample> latest() const override;
@@ -44,7 +45,7 @@ class TelemetrySampler final : public GpuSnapshotSource {
   mutable std::mutex mutex_;
   std::condition_variable_any wake_;
   std::optional<GpuSample> latest_;
-  std::jthread worker_;
+  std::jthread thread_;
 };
 
 }  // namespace ir

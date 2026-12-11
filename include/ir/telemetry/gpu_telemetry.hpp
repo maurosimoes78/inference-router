@@ -37,8 +37,14 @@ class MockTelemetry final : public GpuTelemetry {
     std::string_view device_name = "Simulated GPU";
     std::uint64_t memory_total_bytes = 16ULL << 30;
     double base_memory_ratio = 0.45;
+    double memory_swing = 0.20;       // amplitude of the VRAM wave
     unsigned base_temperature_c = 52;
+    unsigned temperature_swing_c = 14;
     double base_power_watts = 70.0;
+
+    // A GPU that periodically crosses the default pressure limits
+    // (VRAM > 92 %, temperature > 85 C), to demo the GPU-pressure policy.
+    static Profile stressed() { return {"Simulated GPU (stressed)", 16ULL << 30, 0.80, 0.18, 70, 22, 150.0}; }
   };
 
   MockTelemetry();
