@@ -3,12 +3,16 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "ir/domain/chat_request.hpp"
 #include "ir/domain/gpu_sample.hpp"
 #include "ir/domain/tier.hpp"
 
 namespace ir {
+
+// Model id a client sends to let the router choose.
+inline constexpr std::string_view kAutoModel = "auto";
 
 struct RoutingContext {
   const ChatRequest& request;
